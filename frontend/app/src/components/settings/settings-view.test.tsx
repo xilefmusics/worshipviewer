@@ -223,6 +223,13 @@ describe('SettingsView', () => {
     expect(explanations[0]).toHaveAccessibleDescription('settings.playerRoles.output.browserOnly')
     expect(screen.getByRole('checkbox', { name: 'settings.playerRoles.output.autoOpenLabel' })).toBeEnabled()
     expect(window.localStorage.getItem('avExternalOutput')).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'settings.playerRoles.output.audioChannels' })).not.toBeInTheDocument()
+  })
+
+  it('shows audio output routing in the Audio settings tab', async () => {
+    render(<SettingsView activeTab="audio" />)
+    expect(await screen.findByRole('combobox', { name: 'settings.playerRoles.output.audioChannels' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'settings.playerRoles.output.audioDevice' })).toBeInTheDocument()
   })
 
   it('saves the external display output choice and shows the single-display fallback', async () => {

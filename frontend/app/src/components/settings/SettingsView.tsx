@@ -1,3 +1,4 @@
+import { AvAudioSettings } from '@/components/settings/AvAudioSettings'
 import { AvDisplaySettings } from '@/components/settings/AvDisplaySettings'
 import { SettingsInfoTooltip } from '@/components/settings/SettingsInfoTooltip'
 import { isTauri } from '@tauri-apps/api/core'
@@ -1185,15 +1186,26 @@ export function SettingsView({
         </div>
       ) : null}
 
-      {activeTab === 'audio' || activeTab === 'midi' ? (
+      {activeTab === 'audio' ? (
         <div
-          id={`settings-panel-${activeTab}`}
+          id="settings-panel-audio"
           role="tabpanel"
-          aria-labelledby={`settings-tab-${activeTab}`}
+          aria-labelledby="settings-tab-audio"
+          className="flex flex-col gap-4"
+        >
+          <AvAudioSettings />
+        </div>
+      ) : null}
+
+      {activeTab === 'midi' ? (
+        <div
+          id="settings-panel-midi"
+          role="tabpanel"
+          aria-labelledby="settings-tab-midi"
         >
           <Card>
             <CardHeader className="p-4">
-              <CardTitle className="text-base">{t(`settings.tabs.${activeTab}`)}</CardTitle>
+              <CardTitle className="text-base">{t('settings.tabs.midi')}</CardTitle>
               <CardDescription>{t('settings.emptySection')}</CardDescription>
             </CardHeader>
           </Card>
