@@ -39,6 +39,7 @@ function McpConsentPage() {
   const [loadError, setLoadError] = useState(false)
   const [actionError, setActionError] = useState(false)
   const [pending, setPending] = useState(false)
+  const canWrite = consent?.scope.split(/\s+/).includes('music:write') ?? false
 
   useEffect(() => {
     let active = true
@@ -103,7 +104,7 @@ function McpConsentPage() {
             <p className="text-sm text-[var(--color-muted-foreground)]">{t('common.load')}</p>
           )}
           <p className="text-sm text-[var(--color-muted-foreground)]">
-            {t('oauthConsent.readOnly')}
+            {t(canWrite ? 'oauthConsent.readWrite' : 'oauthConsent.readOnly')}
           </p>
           {actionError ? (
             <p role="alert" className="text-sm text-[var(--color-danger)]">

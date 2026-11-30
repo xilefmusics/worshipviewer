@@ -237,6 +237,7 @@ async fn main() -> AnyResult<()> {
         song_service.clone(),
         setlist_service.clone(),
         collection_service.clone(),
+        team_service.clone(),
         &settings.public_base_url,
     ));
     let mcp_oauth = McpOauthConfig::new(settings.public_base_url.clone())

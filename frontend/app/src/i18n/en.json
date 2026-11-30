@@ -39,6 +39,7 @@
     "loadFailed": "This authorization request expired or could not be loaded.",
     "access": "Requested access: {{scope}}",
     "readOnly": "This connection can read songs, setlists, and collections that your Worship Viewer account can access. It cannot change your library.",
+    "readWrite": "This connection can read, create, and edit songs, setlists, and collections that your Worship Viewer account can access. It cannot delete library content or manage teams.",
     "deny": "Cancel",
     "allow": "Allow access",
     "actionFailed": "Could not complete this request. Reload the page and try again."
@@ -689,7 +690,7 @@
     "emptySection": "No settings available yet.",
     "mcpConnections": {
       "title": "Connected apps",
-      "description": "Apps authorized to read songs, setlists, and collections from your Worship Viewer account.",
+      "description": "Apps authorized to access your songs, setlists, and collections. Apps with write access can create and edit library content.",
       "empty": "No connected apps.",
       "scope": "Access: {{scope}}",
       "connected": "Connected {{date}}",

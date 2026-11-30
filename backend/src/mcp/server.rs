@@ -1,4 +1,4 @@
-use std::{convert::Infallible, sync::Arc};
+use std::{collections::VecDeque, convert::Infallible, sync::Arc};
 
 use actix_web::{
     HttpRequest, HttpResponse, post,
@@ -17,22 +17,28 @@ use rmcp::{
         StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
     },
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use shared::api::{ListQuery, SongListQuery};
+use shared::collection::{CreateCollection, PatchCollection, TransferCollectionSong};
+use shared::patch::Patch;
+use shared::setlist::{CreateSetlist, PatchSetlist, SetlistItem, SongLink as SetlistSongLink};
+use shared::song::{CreateSong, Link as CollectionSongLink, PatchSong, PatchSongData};
+use shared::team::{Team, TeamRole};
 
 use crate::{
     auth::AuthorizationContext,
     error::AppError,
     resources::{
         collection::service::CollectionServiceHandle, setlist::service::SetlistServiceHandle,
-        song::service::SongServiceHandle,
+        song::service::SongServiceHandle, team::service::TeamServiceHandle,
     },
 };
 
 #[derive(Clone)]
 pub struct McpIdentity {
     pub authorization: AuthorizationContext,
+    pub can_write: bool,
 }
 
 #[derive(Clone)]
@@ -40,6 +46,7 @@ struct McpServer {
     songs: SongServiceHandle,
     setlists: SetlistServiceHandle,
     collections: CollectionServiceHandle,
+    teams: TeamServiceHandle,
 }
 
 #[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
@@ -55,15 +62,141 @@ struct SearchArgs {
 }
 
 #[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+struct SongSearchArgs {
+    #[serde(default)]
+    q: Option<String>,
+    #[serde(default)]
+    team: Option<String>,
+    #[serde(default)]
+    page: Option<u32>,
+    #[serde(default)]
+    page_size: Option<u32>,
+    #[serde(default)]
+    lang: Option<String>,
+    #[serde(default)]
+    tag: Option<String>,
+    #[serde(default)]
+    sort: Option<String>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
 struct IdArgs {
     id: String,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+struct NestedSongsArgs {
+    id: String,
+    #[serde(default)]
+    page: Option<u32>,
+    #[serde(default)]
+    page_size: Option<u32>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+struct CreateSongArgs {
+    collection_id: String,
+    chordpro: String,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+struct SongMetadataPatchArgs {
+    #[serde(default)]
+    not_a_song: Option<bool>,
+    #[serde(default)]
+    titles: Option<Vec<String>>,
+    #[serde(default)]
+    subtitle: Option<String>,
+    #[serde(default)]
+    copyright: Option<String>,
+    /// Pitch class from 0 (C) to 11 (B).
+    #[serde(default)]
+    key: Option<u8>,
+    #[serde(default)]
+    artists: Option<Vec<String>>,
+    #[serde(default)]
+    languages: Option<Vec<String>>,
+    #[serde(default)]
+    tempo: Option<u32>,
+    /// Numerator and denominator, for example [4, 4].
+    #[serde(default)]
+    time: Option<[u32; 2]>,
+    #[serde(default)]
+    tags: Option<std::collections::BTreeMap<String, String>>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+struct UpdateSongArgs {
+    id: String,
+    /// Supply this to replace the song's structured content. Do not combine with metadata.
+    #[serde(default)]
+    chordpro: Option<String>,
+    /// Supply this to change selected metadata fields without replacing song content.
+    #[serde(default)]
+    metadata: Option<SongMetadataPatchArgs>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+struct CreateSetlistArgs {
+    title: String,
+    /// Ordered song IDs. New slots use the song's default key, language, and flow.
+    song_ids: Vec<String>,
+    #[serde(default)]
+    owner: Option<String>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+struct UpdateSetlistArgs {
+    id: String,
+    #[serde(default)]
+    title: Option<String>,
+    /// Replaces only the song slots. Existing media slots remain in place.
+    #[serde(default)]
+    song_ids: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+struct CreateCollectionArgs {
+    title: String,
+    #[serde(default)]
+    song_ids: Vec<String>,
+    #[serde(default)]
+    owner: Option<String>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+struct UpdateCollectionArgs {
+    id: String,
+    #[serde(default)]
+    title: Option<String>,
+    /// Songs to append. Existing links are retained; use transfer_song_between_collections to move a song.
+    #[serde(default)]
+    add_song_ids: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+struct TransferCollectionSongArgs {
+    source_collection_id: String,
+    song_id: String,
+    target_collection_id: String,
+    #[serde(default)]
+    nr: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+struct TeamSummary {
+    id: String,
+    name: String,
+    access: String,
+    can_write_library: bool,
+    personal: bool,
 }
 
 #[tool_router]
 impl McpServer {
     #[tool(
         name = "search_songs",
-        description = "Search songs the signed-in user can read. Supports q, team, page, and page_size.",
+        description = "Search songs the signed-in user can read. Supports q, team, language, tag, sort, page, and page_size.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -72,7 +205,7 @@ impl McpServer {
     )]
     async fn search_songs(
         &self,
-        Parameters(args): Parameters<SearchArgs>,
+        Parameters(args): Parameters<SongSearchArgs>,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let authorization = request_authorization(&context)?;
@@ -82,8 +215,13 @@ impl McpServer {
             page_size: Some(page),
             q: bounded_query(args.q)?,
             team: args.team,
-            ..SongListQuery::default()
+            lang: bounded_query(args.lang)?,
+            tag: bounded_query(args.tag)?,
+            sort: args.sort,
         };
+        let query = query
+            .validate()
+            .map_err(|message| ErrorData::invalid_params(message, None))?;
         let songs = self
             .songs
             .list_songs_for_user(&authorization, query.clone())
@@ -223,6 +361,369 @@ impl McpServer {
             .map_err(tool_error)?;
         structured(json!(collection))
     }
+
+    #[tool(
+        name = "get_setlist_songs",
+        description = "Get full song content in setlist order. Supports page and page_size.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn get_setlist_songs(
+        &self,
+        Parameters(args): Parameters<NestedSongsArgs>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let authorization = request_authorization(&context)?;
+        let query = nested_query(args.page, args.page_size)?;
+        let (songs, total) = self
+            .setlists
+            .setlist_songs_for_user(&authorization, &args.id, query)
+            .await
+            .map_err(tool_error)?;
+        structured(json!({ "items": songs, "total": total }))
+    }
+
+    #[tool(
+        name = "get_collection_songs",
+        description = "Get full song content in collection order. Supports page and page_size.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn get_collection_songs(
+        &self,
+        Parameters(args): Parameters<NestedSongsArgs>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let authorization = request_authorization(&context)?;
+        let query = nested_query(args.page, args.page_size)?;
+        let (songs, total) = self
+            .collections
+            .collection_songs_for_user(&authorization, &args.id, query)
+            .await
+            .map_err(tool_error)?;
+        structured(json!({ "items": songs, "total": total }))
+    }
+
+    #[tool(
+        name = "list_my_teams",
+        description = "List teams available to the signed-in user with the role needed to choose a library owner. Member email addresses are omitted.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn list_my_teams(
+        &self,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let authorization = request_authorization(&context)?;
+        let user = authorization.acting_user();
+        let teams = self
+            .teams
+            .list_teams_for_user(&user)
+            .await
+            .map_err(tool_error)?;
+        let summaries: Vec<TeamSummary> = teams
+            .into_iter()
+            .map(|team| team_summary(team, &user.id))
+            .collect();
+        structured(json!({ "items": summaries }))
+    }
+
+    #[tool(
+        name = "create_song",
+        description = "Create a song from ChordPro text and append it to the required collection. Requires music:write.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn create_song(
+        &self,
+        Parameters(args): Parameters<CreateSongArgs>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        require_write_access(&context)?;
+        let authorization = request_authorization(&context)?;
+        let mut song = CreateSong::try_from(args.chordpro.as_str()).map_err(|error| {
+            ErrorData::invalid_params(format!("Invalid ChordPro content: {error}"), None)
+        })?;
+        song.collection = args.collection_id;
+        song.validate()
+            .map_err(|message| ErrorData::invalid_params(message, None))?;
+        let song = self
+            .songs
+            .create_song_for_user(&authorization, song)
+            .await
+            .map_err(tool_error)?;
+        structured(json!(song))
+    }
+
+    #[tool(
+        name = "update_song",
+        description = "Replace song content from ChordPro or patch selected metadata fields. Supply exactly one of chordpro or metadata. Requires music:write.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn update_song(
+        &self,
+        Parameters(args): Parameters<UpdateSongArgs>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        require_write_access(&context)?;
+        let authorization = request_authorization(&context)?;
+        let patch = match (args.chordpro, args.metadata) {
+            (Some(chordpro), None) => {
+                let parsed = CreateSong::try_from(chordpro.as_str()).map_err(|error| {
+                    ErrorData::invalid_params(format!("Invalid ChordPro content: {error}"), None)
+                })?;
+                PatchSong {
+                    data: Some(chordpro_patch(parsed.data)),
+                    ..PatchSong::default()
+                }
+            }
+            (None, Some(metadata)) => PatchSong {
+                not_a_song: metadata.not_a_song,
+                data: Some(metadata_patch(metadata)?),
+                ..PatchSong::default()
+            },
+            _ => {
+                return Err(ErrorData::invalid_params(
+                    "Supply exactly one of chordpro or metadata",
+                    None,
+                ));
+            }
+        };
+        let song = self
+            .songs
+            .patch_song_for_user(&authorization, &args.id, patch)
+            .await
+            .map_err(tool_error)?;
+        structured(json!(song))
+    }
+
+    #[tool(
+        name = "create_setlist",
+        description = "Create an ordered setlist from song IDs. New song slots use the song's defaults. Requires music:write.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn create_setlist(
+        &self,
+        Parameters(args): Parameters<CreateSetlistArgs>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        require_write_access(&context)?;
+        let authorization = request_authorization(&context)?;
+        validate_title(&args.title)?;
+        let song_ids = bounded_ids(args.song_ids)?;
+        let setlist = self
+            .setlists
+            .create_setlist_for_user(
+                &authorization,
+                CreateSetlist {
+                    owner: args.owner,
+                    title: args.title,
+                    items: song_ids.into_iter().map(setlist_song_item).collect(),
+                },
+            )
+            .await
+            .map_err(tool_error)?;
+        structured(json!(setlist))
+    }
+
+    #[tool(
+        name = "update_setlist",
+        description = "Rename a setlist and/or replace its ordered song slots. Existing media slots are retained. Requires music:write.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn update_setlist(
+        &self,
+        Parameters(args): Parameters<UpdateSetlistArgs>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        require_write_access(&context)?;
+        if args.title.is_none() && args.song_ids.is_none() {
+            return Err(ErrorData::invalid_params(
+                "Provide title or song_ids to update",
+                None,
+            ));
+        }
+        if let Some(title) = &args.title {
+            validate_title(title)?;
+        }
+        let authorization = request_authorization(&context)?;
+        let items = if let Some(song_ids) = args.song_ids {
+            let song_ids = bounded_ids(song_ids)?;
+            let current = self
+                .setlists
+                .get_setlist_for_user(&authorization, &args.id)
+                .await
+                .map_err(tool_error)?;
+            Some(replace_setlist_song_items(current.items, song_ids))
+        } else {
+            None
+        };
+        let setlist = self
+            .setlists
+            .patch_setlist_for_user(
+                &authorization,
+                &args.id,
+                PatchSetlist {
+                    title: args.title,
+                    items,
+                    owner: None,
+                },
+            )
+            .await
+            .map_err(tool_error)?;
+        structured(json!(setlist))
+    }
+
+    #[tool(
+        name = "create_collection",
+        description = "Create a collection, optionally seeded with song IDs. Requires music:write.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn create_collection(
+        &self,
+        Parameters(args): Parameters<CreateCollectionArgs>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        require_write_access(&context)?;
+        let authorization = request_authorization(&context)?;
+        validate_title(&args.title)?;
+        let collection = self
+            .collections
+            .create_collection_for_user(
+                &authorization,
+                CreateCollection {
+                    owner: args.owner,
+                    title: args.title,
+                    cover: String::new(),
+                    songs: bounded_ids(args.song_ids)?
+                        .into_iter()
+                        .map(collection_song_link)
+                        .collect(),
+                },
+            )
+            .await
+            .map_err(tool_error)?;
+        structured(json!(collection))
+    }
+
+    #[tool(
+        name = "update_collection",
+        description = "Rename a collection and/or append songs. Existing song links are retained. Requires music:write.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn update_collection(
+        &self,
+        Parameters(args): Parameters<UpdateCollectionArgs>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        require_write_access(&context)?;
+        if args.title.is_none() && args.add_song_ids.is_empty() {
+            return Err(ErrorData::invalid_params(
+                "Provide title or add_song_ids to update",
+                None,
+            ));
+        }
+        if let Some(title) = &args.title {
+            validate_title(title)?;
+        }
+        let authorization = request_authorization(&context)?;
+        let mut song_links = if args.add_song_ids.is_empty() {
+            None
+        } else {
+            let mut links = self
+                .collections
+                .get_collection_for_user(&authorization, &args.id)
+                .await
+                .map_err(tool_error)?
+                .songs;
+            links.extend(
+                bounded_ids(args.add_song_ids)?
+                    .into_iter()
+                    .map(collection_song_link),
+            );
+            Some(std::mem::take(&mut links))
+        };
+        let collection = self
+            .collections
+            .patch_collection_for_user(
+                &authorization,
+                &args.id,
+                PatchCollection {
+                    title: args.title,
+                    cover: None,
+                    songs: song_links.take(),
+                    owner: None,
+                },
+            )
+            .await
+            .map_err(tool_error)?;
+        structured(json!(collection))
+    }
+
+    #[tool(
+        name = "transfer_song_between_collections",
+        description = "Move a song link atomically from one writable collection to another. Requires music:write.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn transfer_song_between_collections(
+        &self,
+        Parameters(args): Parameters<TransferCollectionSongArgs>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        require_write_access(&context)?;
+        let authorization = request_authorization(&context)?;
+        let result = self
+            .collections
+            .transfer_song_between_collections_for_user(
+                &authorization,
+                &args.source_collection_id,
+                &args.song_id,
+                TransferCollectionSong {
+                    target: args.target_collection_id,
+                    key: None,
+                    nr: args.nr,
+                },
+            )
+            .await
+            .map_err(tool_error)?;
+        structured(json!(result))
+    }
 }
 
 #[tool_handler]
@@ -231,7 +732,7 @@ impl ServerHandler for McpServer {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_protocol_version(ProtocolVersion::V_2026_07_28)
             .with_server_info(Implementation::new("worshipviewer", env!("CARGO_PKG_VERSION")))
-            .with_instructions("Read-only access to songs, setlists, and collections available to your WorshipViewer account.")
+            .with_instructions("Search and read songs, setlists, collections, and team summaries available to your Worship Viewer account. With music:write consent, create and edit songs, setlists, and collections. Existing team permissions still apply.")
     }
 
     fn supported_protocol_versions(&self) -> std::borrow::Cow<'static, [ProtocolVersion]> {
@@ -247,6 +748,10 @@ impl ServerHandler for McpServer {
 fn request_authorization(
     context: &RequestContext<RoleServer>,
 ) -> Result<AuthorizationContext, ErrorData> {
+    Ok(request_identity(context)?.authorization)
+}
+
+fn request_identity(context: &RequestContext<RoleServer>) -> Result<McpIdentity, ErrorData> {
     let parts = context
         .extensions
         .get::<http::request::Parts>()
@@ -255,7 +760,18 @@ fn request_authorization(
         .extensions
         .get::<McpIdentity>()
         .ok_or_else(|| ErrorData::internal_error("Missing authenticated MCP identity", None))?;
-    Ok(identity.authorization.clone())
+    Ok(identity.clone())
+}
+
+fn require_write_access(context: &RequestContext<RoleServer>) -> Result<(), ErrorData> {
+    if request_identity(context)?.can_write {
+        Ok(())
+    } else {
+        Err(ErrorData::invalid_params(
+            "This tool requires an OAuth grant with music:write access",
+            None,
+        ))
+    }
 }
 
 fn bounded_query(query: Option<String>) -> Result<Option<String>, ErrorData> {
@@ -283,6 +799,17 @@ fn bounded_page_size(page_size: Option<u32>) -> Result<u32, ErrorData> {
     Ok(page_size)
 }
 
+fn nested_query(page: Option<u32>, page_size: Option<u32>) -> Result<ListQuery, ErrorData> {
+    let query = ListQuery {
+        page,
+        page_size: Some(bounded_page_size(page_size)?),
+        ..ListQuery::default()
+    };
+    query
+        .validate()
+        .map_err(|message| ErrorData::invalid_params(message, None))
+}
+
 fn list_query(args: SearchArgs) -> Result<ListQuery, ErrorData> {
     let query = ListQuery {
         page: args.page,
@@ -300,8 +827,187 @@ fn structured(value: Value) -> Result<CallToolResult, ErrorData> {
 }
 
 fn tool_error(error: AppError) -> ErrorData {
-    let _ = error;
-    ErrorData::internal_error("The requested Worship Viewer data could not be read", None)
+    match error {
+        AppError::InvalidRequest(message)
+        | AppError::InvalidPageSize(message)
+        | AppError::Conflict(message) => ErrorData::invalid_params(message, None),
+        AppError::NotFound(_) => ErrorData::resource_not_found(
+            "The resource was not found or is not accessible to this user",
+            None,
+        ),
+        AppError::Forbidden => ErrorData::invalid_params(
+            "The signed-in user does not have permission to change this resource",
+            None,
+        ),
+        _ => ErrorData::internal_error("Worship Viewer could not complete this request", None),
+    }
+}
+
+fn validate_title(title: &str) -> Result<(), ErrorData> {
+    if title.trim().is_empty() {
+        return Err(ErrorData::invalid_params("title must not be empty", None));
+    }
+    Ok(())
+}
+
+fn bounded_ids(ids: Vec<String>) -> Result<Vec<String>, ErrorData> {
+    if ids.len() > 500 {
+        return Err(ErrorData::invalid_params(
+            "song_ids must contain 500 items or fewer",
+            None,
+        ));
+    }
+    ids.into_iter()
+        .map(|id| {
+            let id = id.trim();
+            if id.is_empty() {
+                Err(ErrorData::invalid_params(
+                    "song_ids must not contain empty IDs",
+                    None,
+                ))
+            } else {
+                Ok(id.to_owned())
+            }
+        })
+        .collect()
+}
+
+fn setlist_song_item(id: String) -> SetlistItem {
+    SetlistItem::Song(SetlistSongLink {
+        id,
+        ..SetlistSongLink::default()
+    })
+}
+
+fn collection_song_link(id: String) -> CollectionSongLink {
+    CollectionSongLink {
+        id,
+        ..CollectionSongLink::default()
+    }
+}
+
+fn replace_setlist_song_items(
+    existing: Vec<SetlistItem>,
+    song_ids: Vec<String>,
+) -> Vec<SetlistItem> {
+    let mut previous_by_id: std::collections::HashMap<String, VecDeque<SetlistSongLink>> =
+        std::collections::HashMap::new();
+    for item in &existing {
+        if let SetlistItem::Song(link) = item {
+            previous_by_id
+                .entry(link.id.clone())
+                .or_default()
+                .push_back(link.clone());
+        }
+    }
+    let mut songs: VecDeque<SetlistSongLink> = song_ids
+        .into_iter()
+        .map(|id| {
+            previous_by_id
+                .get_mut(&id)
+                .and_then(VecDeque::pop_front)
+                .unwrap_or_else(|| SetlistSongLink {
+                    id,
+                    ..SetlistSongLink::default()
+                })
+        })
+        .collect();
+
+    let mut result = Vec::with_capacity(existing.len().max(songs.len()));
+    for item in existing {
+        match item {
+            SetlistItem::Media(_) => result.push(item),
+            SetlistItem::Song(_) => {
+                if let Some(song) = songs.pop_front() {
+                    result.push(SetlistItem::Song(song));
+                }
+            }
+        }
+    }
+    result.extend(songs.into_iter().map(SetlistItem::Song));
+    result
+}
+
+fn metadata_patch(args: SongMetadataPatchArgs) -> Result<PatchSongData, ErrorData> {
+    let has_change = args.titles.is_some()
+        || args.subtitle.is_some()
+        || args.copyright.is_some()
+        || args.key.is_some()
+        || args.artists.is_some()
+        || args.languages.is_some()
+        || args.tempo.is_some()
+        || args.time.is_some()
+        || args.tags.is_some()
+        || args.not_a_song.is_some();
+    if !has_change {
+        return Err(ErrorData::invalid_params(
+            "metadata must include at least one field to update",
+            None,
+        ));
+    }
+    if args.key.is_some_and(|level| level > 11) {
+        return Err(ErrorData::invalid_params(
+            "key must be a pitch class from 0 to 11",
+            None,
+        ));
+    }
+    Ok(PatchSongData {
+        titles: args.titles,
+        subtitle: args.subtitle.map(Patch::Value).unwrap_or(Patch::Missing),
+        copyright: args.copyright.map(Patch::Value).unwrap_or(Patch::Missing),
+        key: args
+            .key
+            .map(|level| Patch::Value(chordlib::types::SimpleChord::new(level)))
+            .unwrap_or(Patch::Missing),
+        artists: args.artists,
+        languages: args.languages,
+        tempo: args.tempo.map(Patch::Value).unwrap_or(Patch::Missing),
+        time: args
+            .time
+            .map(|[numerator, denominator]| Patch::Value((numerator, denominator)))
+            .unwrap_or(Patch::Missing),
+        tags: args.tags,
+        sections: None,
+    })
+}
+
+fn chordpro_patch(data: chordlib::types::Song) -> PatchSongData {
+    PatchSongData {
+        titles: Some(data.titles),
+        subtitle: data.subtitle.map(Patch::Value).unwrap_or(Patch::Null),
+        copyright: data.copyright.map(Patch::Value).unwrap_or(Patch::Null),
+        key: data.key.map(Patch::Value).unwrap_or(Patch::Null),
+        artists: Some(data.artists),
+        languages: Some(data.languages),
+        tempo: data.tempo.map(Patch::Value).unwrap_or(Patch::Null),
+        time: data.time.map(Patch::Value).unwrap_or(Patch::Null),
+        tags: Some(data.tags),
+        sections: Some(data.sections),
+    }
+}
+
+fn team_summary(team: Team, user_id: &str) -> TeamSummary {
+    let personal = team.owner.as_ref().is_some_and(|owner| owner.id == user_id);
+    let role = if personal {
+        "admin"
+    } else {
+        team.members
+            .iter()
+            .find(|member| member.user.id == user_id)
+            .map(|member| match &member.role {
+                TeamRole::Admin => "admin",
+                TeamRole::ContentMaintainer => "content_maintainer",
+                TeamRole::Guest => "guest",
+            })
+            .unwrap_or("read_only")
+    };
+    TeamSummary {
+        id: team.id,
+        name: team.name,
+        access: role.to_owned(),
+        can_write_library: matches!(role, "admin" | "content_maintainer"),
+        personal,
+    }
 }
 
 #[derive(Clone)]
@@ -314,6 +1020,7 @@ impl McpGateway {
         songs: SongServiceHandle,
         setlists: SetlistServiceHandle,
         collections: CollectionServiceHandle,
+        teams: TeamServiceHandle,
         public_base_url: &str,
     ) -> Self {
         let authority = url::Url::parse(public_base_url)
@@ -334,6 +1041,7 @@ impl McpGateway {
             songs,
             setlists,
             collections,
+            teams,
         };
         let manager = Arc::new(NeverSessionManager::default());
         let service = StreamableHttpService::new(move || Ok(server.clone()), manager, config);
@@ -446,4 +1154,68 @@ fn oauth_challenge(config: &super::oauth::McpOauthConfig, error: &str) -> HttpRe
             format!("Bearer resource_metadata=\"{resource_metadata}\", error=\"{error}\""),
         ))
         .finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replacing_setlist_song_ids_keeps_media_slots_and_matching_song_settings() {
+        let mut chorus = SetlistSongLink {
+            id: "chorus".into(),
+            nr: Some("2".into()),
+            ..SetlistSongLink::default()
+        };
+        chorus.tempo = Some(92);
+        let existing = vec![
+            setlist_song_item("opening".into()),
+            SetlistItem::media("video"),
+            SetlistItem::Song(chorus),
+        ];
+
+        let updated =
+            replace_setlist_song_items(existing, vec!["chorus".into(), "new-song".into()]);
+
+        assert_eq!(updated.len(), 3);
+        assert_eq!(updated[0].as_song().unwrap().id, "chorus");
+        assert_eq!(updated[0].as_song().unwrap().nr.as_deref(), Some("2"));
+        assert_eq!(updated[0].as_song().unwrap().tempo, Some(92));
+        assert_eq!(updated[1].as_media_id(), Some("video"));
+        assert_eq!(updated[2].as_song().unwrap().id, "new-song");
+    }
+
+    #[test]
+    fn metadata_patch_requires_a_change_and_valid_key() {
+        assert!(
+            metadata_patch(SongMetadataPatchArgs {
+                not_a_song: None,
+                titles: None,
+                subtitle: None,
+                copyright: None,
+                key: None,
+                artists: None,
+                languages: None,
+                tempo: None,
+                time: None,
+                tags: None,
+            })
+            .is_err()
+        );
+        assert!(
+            metadata_patch(SongMetadataPatchArgs {
+                not_a_song: None,
+                titles: None,
+                subtitle: None,
+                copyright: None,
+                key: Some(12),
+                artists: None,
+                languages: None,
+                tempo: None,
+                time: None,
+                tags: None,
+            })
+            .is_err()
+        );
+    }
 }

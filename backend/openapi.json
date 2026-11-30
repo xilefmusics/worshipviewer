@@ -14470,11 +14470,11 @@
       "name": "Auth"
     },
     {
-      "description": "OAuth authorization, consent, token, and connected-grant routes for the remote read-only MCP server.",
+      "description": "OAuth authorization, consent, token, and connected-grant routes for the remote MCP server.",
       "name": "MCP OAuth"
     },
     {
-      "description": "Read-only Model Context Protocol tools at `/mcp`, protected by OAuth bearer tokens.",
+      "description": "AI-focused Model Context Protocol read and library editing tools at `/mcp`, protected by scoped OAuth bearer tokens.",
       "name": "MCP"
     },
     {
