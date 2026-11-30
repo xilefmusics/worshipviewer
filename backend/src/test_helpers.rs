@@ -185,7 +185,7 @@ pub async fn configure_personal_team_members(
 
 /// Blob application service with an explicit blob directory.
 pub fn blob_service(db: &Arc<Database>, blob_dir: String) -> BlobServiceHandle {
-    BlobServiceHandle::build(db.clone(), blob_dir)
+    BlobServiceHandle::build(db.clone(), blob_dir).expect("initialize blob storage")
 }
 
 /// Collection application service (same wiring as HTTP `main`).

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use actix_files::NamedFile;
 
-use shared::blob::Blob;
+use shared::blob::{Blob, FileType};
 
 use crate::error::AppError;
 
@@ -22,8 +22,10 @@ pub struct FsBlobStorage {
 }
 
 impl FsBlobStorage {
-    pub fn new(blob_dir: String) -> Self {
-        Self { blob_dir }
+    pub fn new(blob_dir: String) -> Result<Self, AppError> {
+        std::fs::create_dir_all(&blob_dir)
+            .map_err(|e| AppError::internal_from_err("blob.storage.create_dir_all", e))?;
+        Ok(Self { blob_dir })
     }
 
     fn file_path(&self, blob: &Blob) -> Result<PathBuf, AppError> {
@@ -45,11 +47,13 @@ impl FsBlobStorage {
             return Err(AppError::Internal("blob has invalid id for storage".into()));
         }
 
-        let file_name = blob
-            .file_name()
-            .ok_or_else(|| AppError::Internal("blob has no id".into()))?;
+        let extension = match &blob.file_type {
+            FileType::PNG => "png",
+            FileType::JPEG => "jpeg",
+            FileType::SVG => "svg",
+        };
         let directory = Path::new(&self.blob_dir);
-        let path = directory.join(file_name);
+        let path = directory.join(&blob.id).with_extension(extension);
         if path.parent() != Some(directory) {
             return Err(AppError::Internal("invalid blob storage path".into()));
         }
@@ -64,8 +68,6 @@ impl BlobStorage for FsBlobStorage {
 
     fn write_blob_bytes(&self, blob: &Blob, data: &[u8]) -> Result<(), AppError> {
         let path = self.file_path(blob)?;
-        std::fs::create_dir_all(&self.blob_dir)
-            .map_err(|e| AppError::internal_from_err("blob.storage.create_dir_all", e))?;
         std::fs::write(&path, data)
             .map_err(|e| AppError::internal_from_err("blob.storage.write", e))
     }
@@ -127,7 +129,9 @@ mod tests {
     fn valid_blob_ids_write_open_and_delete_files_for_supported_types() {
         let temp_dir = tempfile::tempdir().expect("tempdir");
         let blob_dir = temp_dir.path().join("blobs");
-        let storage = FsBlobStorage::new(blob_dir.to_string_lossy().into_owned());
+        let storage = FsBlobStorage::new(blob_dir.to_string_lossy().into_owned())
+            .expect("initialize blob storage");
+        assert!(blob_dir.is_dir());
         let blobs = [
             (blob("png_123-x", FileType::PNG), "png_123-x.png"),
             (blob("jpeg_123-x", FileType::JPEG), "jpeg_123-x.jpeg"),
@@ -157,7 +161,8 @@ mod tests {
         std::fs::create_dir_all(&blob_dir).expect("create blob directory");
         let outside_path = temp_dir.path().join("outside.png");
         std::fs::write(&outside_path, b"keep me").expect("write sentinel");
-        let storage = FsBlobStorage::new(blob_dir.to_string_lossy().into_owned());
+        let storage = FsBlobStorage::new(blob_dir.to_string_lossy().into_owned())
+            .expect("initialize blob storage");
 
         for id in [
             "../outside",
