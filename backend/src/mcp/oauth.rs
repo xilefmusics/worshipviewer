@@ -22,7 +22,8 @@ use crate::{
     settings::CookieConfig,
 };
 
-const SCOPE: &str = "music:read";
+const READ_SCOPE: &str = "music:read";
+const WRITE_SCOPE: &str = "music:write";
 const ACCESS_TOKEN_TTL_SECONDS: i64 = 15 * 60;
 const REFRESH_TOKEN_TTL_SECONDS: i64 = 30 * 24 * 60 * 60;
 const AUTHORIZATION_CODE_TTL_SECONDS: i64 = 10 * 60;
@@ -122,7 +123,7 @@ struct AuthorizationServerMetadata<'a> {
     response_types_supported: [&'static str; 1],
     grant_types_supported: [&'static str; 2],
     code_challenge_methods_supported: [&'static str; 1],
-    scopes_supported: [&'static str; 1],
+    scopes_supported: [&'static str; 2],
     token_endpoint_auth_methods_supported: [&'static str; 1],
     client_id_metadata_document_supported: bool,
     authorization_response_iss_parameter_supported: bool,
@@ -144,7 +145,7 @@ pub(crate) async fn authorization_server_metadata(config: Data<McpOauthConfig>) 
         response_types_supported: ["code"],
         grant_types_supported: ["authorization_code", "refresh_token"],
         code_challenge_methods_supported: ["S256"],
-        scopes_supported: [SCOPE],
+        scopes_supported: [READ_SCOPE, WRITE_SCOPE],
         token_endpoint_auth_methods_supported: ["none"],
         client_id_metadata_document_supported: true,
         authorization_response_iss_parameter_supported: true,
@@ -156,7 +157,7 @@ struct ProtectedResourceMetadata {
     resource: String,
     authorization_servers: Vec<String>,
     bearer_methods_supported: [&'static str; 1],
-    scopes_supported: [&'static str; 1],
+    scopes_supported: [&'static str; 2],
 }
 
 #[utoipa::path(
@@ -186,7 +187,7 @@ fn resource_metadata(config: &McpOauthConfig, resource: String) -> HttpResponse 
         resource,
         authorization_servers: vec![config.issuer().to_owned()],
         bearer_methods_supported: ["header"],
-        scopes_supported: [SCOPE],
+        scopes_supported: [READ_SCOPE, WRITE_SCOPE],
     })
 }
 
@@ -284,11 +285,13 @@ pub(crate) async fn authorize(
     cookie_config: Data<CookieConfig>,
 ) -> Result<HttpResponse, AppError> {
     let query = query.into_inner();
+    let Some(scope) = normalize_scope(&query.scope) else {
+        return Ok(HttpResponse::BadRequest().body("Invalid OAuth authorization request"));
+    };
     if query.response_type != "code"
         || query.code_challenge_method != "S256"
         || query.code_challenge.len() != 43
         || query.state.is_empty()
-        || query.scope.split_whitespace().collect::<Vec<_>>() != [SCOPE]
         || query.resource != config.resource()
     {
         return Ok(HttpResponse::BadRequest().body("Invalid OAuth authorization request"));
@@ -318,7 +321,7 @@ pub(crate) async fn authorize(
         redirect_uri: query.redirect_uri,
         code_challenge: query.code_challenge,
         state: query.state,
-        scope: SCOPE.to_owned(),
+        scope,
         resource: query.resource,
         expires_at: Datetime::from(Utc::now() + TimeDelta::seconds(AUTHORIZATION_CODE_TTL_SECONDS)),
     };
@@ -657,11 +660,14 @@ pub(crate) async fn token(
                     "Refresh token is invalid or expired",
                 ));
             };
-            let requested_scope = form.scope.as_deref().unwrap_or(&observed_record.scope);
+            let requested_scope =
+                normalize_scope(form.scope.as_deref().unwrap_or(&observed_record.scope));
+            let stored_scope = normalize_scope(&observed_record.scope);
             if observed_record.client_id != client_id
                 || observed_record.resource != resource
                 || resource != config.resource()
-                || requested_scope != observed_record.scope
+                || requested_scope.is_none()
+                || requested_scope != stored_scope
                 || !grant_exists(
                     db.get_ref(),
                     &observed_record.grant_id,
@@ -902,7 +908,7 @@ pub(super) async fn authenticate_access_token(
         .await
         .ok()??;
     if !not_expired(record.expires_at)
-        || record.scope.split_whitespace().all(|scope| scope != SCOPE)
+        || normalize_scope(&record.scope).is_none()
         || record.resource != resource
     {
         return None;
@@ -916,7 +922,36 @@ pub(super) async fn authenticate_access_token(
     let ctx = crate::auth::load_authorization_context_for_user(db, &record.user_id)
         .await
         .ok()??;
-    Some(super::McpIdentity { authorization: ctx })
+    Some(super::McpIdentity {
+        authorization: ctx,
+        can_write: scope_has_write(&record.scope),
+    })
+}
+
+fn normalize_scope(scope: &str) -> Option<String> {
+    let mut has_read = false;
+    let mut has_write = false;
+    for requested in scope.split_whitespace() {
+        match requested {
+            READ_SCOPE if !has_read => has_read = true,
+            WRITE_SCOPE if !has_write => has_write = true,
+            _ => return None,
+        }
+    }
+    if !has_read {
+        return None;
+    }
+    Some(if has_write {
+        format!("{READ_SCOPE} {WRITE_SCOPE}")
+    } else {
+        READ_SCOPE.to_owned()
+    })
+}
+
+fn scope_has_write(scope: &str) -> bool {
+    scope
+        .split_whitespace()
+        .any(|requested| requested == WRITE_SCOPE)
 }
 
 async fn grant_exists(db: &Database, grant_id: &str, user_id: &str) -> Result<bool, AppError> {
@@ -1127,7 +1162,7 @@ mod tests {
     use actix_web::{App, test, web::Data};
     use serde_json::Value;
 
-    use super::McpOauthConfig;
+    use super::{McpOauthConfig, READ_SCOPE, WRITE_SCOPE, normalize_scope};
 
     #[actix_web::test]
     async fn discovery_metadata_publishes_one_issuer_and_resource() {
@@ -1163,6 +1198,8 @@ mod tests {
             authorization["token_endpoint"],
             "https://app.example.test/oauth/token"
         );
+        assert_eq!(authorization["scopes_supported"][0], READ_SCOPE);
+        assert_eq!(authorization["scopes_supported"][1], WRITE_SCOPE);
 
         for path in [
             "/.well-known/oauth-protected-resource",
@@ -1177,7 +1214,21 @@ mod tests {
                 resource["authorization_servers"][0],
                 authorization["issuer"]
             );
+            assert_eq!(resource["scopes_supported"][0], READ_SCOPE);
+            assert_eq!(resource["scopes_supported"][1], WRITE_SCOPE);
         }
+    }
+
+    #[actix_web::test]
+    async fn scope_parser_preserves_read_only_and_requires_read_for_write() {
+        assert_eq!(normalize_scope("music:read").as_deref(), Some(READ_SCOPE));
+        assert_eq!(
+            normalize_scope("music:write music:read").as_deref(),
+            Some("music:read music:write")
+        );
+        assert_eq!(normalize_scope("music:write"), None);
+        assert_eq!(normalize_scope("music:read music:read"), None);
+        assert_eq!(normalize_scope("music:read admin"), None);
     }
 
     #[actix_web::test]
@@ -1204,7 +1255,7 @@ mod tests {
         use super::*;
         use crate::test_helpers::{
             collection_service, create_song_with_title, create_user, setlist_service, song_service,
-            test_db,
+            team_service, test_db,
         };
         use actix_web::web;
         let db = test_db().await.unwrap();
@@ -1226,7 +1277,7 @@ mod tests {
                 user_id: user.id.clone(),
                 client_id: "client".into(),
                 client_name: "client".into(),
-                scope: SCOPE.into(),
+                scope: READ_SCOPE.into(),
                 created_at: Datetime::from(Utc::now()),
             },
         )
@@ -1234,10 +1285,10 @@ mod tests {
         .unwrap();
         let initial = issue_tokens(
             &db,
-            user.id,
+            user.id.clone(),
             "client".into(),
             grant_id,
-            SCOPE.into(),
+            READ_SCOPE.into(),
             config.resource(),
             Utc::now() + TimeDelta::days(1),
         )
@@ -1247,6 +1298,7 @@ mod tests {
             song_service(&db),
             setlist_service(&db),
             collection_service(&db),
+            team_service(&db),
             config.issuer(),
         );
         let app = test::init_service(
@@ -1258,12 +1310,12 @@ mod tests {
                 .service(crate::mcp::endpoint_scope(100, 100)),
         )
         .await;
-        let call = |payload: Value| {
+        let call = |access_token: &str, payload: Value| {
             test::TestRequest::post()
                 .peer_addr("127.0.0.1:12345".parse().unwrap())
                 .uri("/mcp")
                 .insert_header(("host", "app.example.test"))
-                .insert_header(("authorization", format!("Bearer {}", initial.access_token)))
+                .insert_header(("authorization", format!("Bearer {access_token}")))
                 .insert_header(("accept", "application/json, text/event-stream"))
                 .insert_header(("mcp-protocol-version", "2025-11-25"))
                 .set_json(payload)
@@ -1271,23 +1323,131 @@ mod tests {
         };
         let response = test::call_service(
             &app,
-            call(json!({"jsonrpc":"2.0","id":1,"method":"tools/list"})),
+            call(
+                &initial.access_token,
+                json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}),
+            ),
         )
         .await;
         assert_eq!(response.status(), 200);
         let result: Value = test::read_body_json(response).await;
         let tools = result["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 6);
+        assert_eq!(tools.len(), 16);
+        let names: std::collections::HashSet<&str> = tools
+            .iter()
+            .map(|tool| tool["name"].as_str().unwrap())
+            .collect();
+        for name in [
+            "search_songs",
+            "get_song",
+            "search_setlists",
+            "get_setlist",
+            "search_collections",
+            "get_collection",
+            "get_setlist_songs",
+            "get_collection_songs",
+            "list_my_teams",
+            "create_song",
+            "update_song",
+            "create_setlist",
+            "update_setlist",
+            "create_collection",
+            "update_collection",
+            "transfer_song_between_collections",
+        ] {
+            assert!(names.contains(name), "missing {name}");
+        }
         for tool in tools {
-            assert_eq!(tool["annotations"]["readOnlyHint"], true);
+            assert_eq!(
+                tool["annotations"]["readOnlyHint"],
+                !matches!(
+                    tool["name"].as_str().unwrap(),
+                    "create_song"
+                        | "update_song"
+                        | "create_setlist"
+                        | "update_setlist"
+                        | "create_collection"
+                        | "update_collection"
+                        | "transfer_song_between_collections"
+                )
+            );
             assert_eq!(tool["annotations"]["destructiveHint"], false);
             assert_eq!(tool["annotations"]["openWorldHint"], false);
         }
         for (id, allowed) in [(&own_song.id, true), (&other_song.id, false)] {
-            let response = test::call_service(&app, call(json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_song","arguments":{"id":id}}}))).await;
+            let response = test::call_service(&app, call(&initial.access_token, json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_song","arguments":{"id":id}}}))).await;
             let result: Value = test::read_body_json(response).await;
             assert_eq!(result.get("result").is_some(), allowed, "{result}");
         }
+        let read_only_write = test::call_service(
+            &app,
+            call(
+                &initial.access_token,
+                json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"create_setlist","arguments":{"title":"Read token","song_ids":[]}}}),
+            ),
+        )
+        .await;
+        let read_only_write: Value = test::read_body_json(read_only_write).await;
+        assert!(read_only_write.get("error").is_some(), "{read_only_write}");
+
+        let team_response = test::call_service(
+            &app,
+            call(
+                &initial.access_token,
+                json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"list_my_teams","arguments":{}}}),
+            ),
+        )
+        .await;
+        let team_result: Value = test::read_body_json(team_response).await;
+        assert!(team_result.get("result").is_some(), "{team_result}");
+        assert!(!team_result.to_string().contains(&user.email));
+
+        let write_grant_id = random_token().unwrap();
+        create_record(
+            &db,
+            "mcp_oauth_grant",
+            &write_grant_id,
+            GrantRecord {
+                user_id: user.id.clone(),
+                client_id: "client".into(),
+                client_name: "client".into(),
+                scope: format!("{READ_SCOPE} {WRITE_SCOPE}"),
+                created_at: Datetime::from(Utc::now()),
+            },
+        )
+        .await
+        .unwrap();
+        let write_tokens = issue_tokens(
+            &db,
+            user.id.clone(),
+            "client".into(),
+            write_grant_id,
+            format!("{READ_SCOPE} {WRITE_SCOPE}"),
+            config.resource(),
+            Utc::now() + TimeDelta::days(1),
+        )
+        .await
+        .unwrap();
+        let write_response = test::call_service(
+            &app,
+            call(
+                &write_tokens.access_token,
+                json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"create_setlist","arguments":{"title":"Write token","song_ids":[]}}}),
+            ),
+        )
+        .await;
+        let write_result: Value = test::read_body_json(write_response).await;
+        assert!(write_result.get("result").is_some(), "{write_result}");
+        let denied_write = test::call_service(
+            &app,
+            call(
+                &write_tokens.access_token,
+                json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"update_song","arguments":{"id":other_song.id,"metadata":{"titles":["Not writable"]}}}}),
+            ),
+        )
+        .await;
+        let denied_result: Value = test::read_body_json(denied_write).await;
+        assert!(denied_result.get("error").is_some(), "{denied_result}");
         let refresh = |value: &str| {
             test::TestRequest::post()
                 .uri("/oauth/token")
@@ -1347,7 +1507,7 @@ mod tests {
                 client_name: "client".into(),
                 redirect_uri: "https://chatgpt.com/callback".into(),
                 code_challenge: challenge,
-                scope: SCOPE.into(),
+                scope: READ_SCOPE.into(),
                 resource: config.resource(),
                 grant_id: "grant".into(),
                 expires_at: Datetime::from(Utc::now() + TimeDelta::minutes(10)),
@@ -1401,7 +1561,7 @@ mod tests {
                 redirect_uri: "https://chatgpt.com/callback".into(),
                 code_challenge: "a".repeat(43),
                 state: "state".into(),
-                scope: SCOPE.into(),
+                scope: READ_SCOPE.into(),
                 resource: config.resource(),
                 expires_at: Datetime::from(Utc::now() + TimeDelta::minutes(10)),
             },
