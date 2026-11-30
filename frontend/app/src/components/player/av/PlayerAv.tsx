@@ -104,6 +104,8 @@ import {
   createAvProjectionChannel,
   getAvProjectionSessionId,
   newAvOutputWindowName,
+  readAvProjectionSnapshot,
+  writeAvProjectionSnapshot,
   type AvProjectionChannel,
 } from '@/lib/player/av-projection-sync'
 import {
@@ -354,7 +356,12 @@ export function PlayerAv({
     const saved = readAvSessionState(type, id)
     const startItem = initialIndex ?? saved.itemIndex ?? player.index
     const startSlide = initialIndex != null ? 0 : saved.slideIndex
-    return { ...saved, itemIndex: startItem, slideIndex: startSlide }
+    return {
+      ...saved,
+      itemIndex: startItem,
+      slideIndex: startSlide,
+      screenState: slideOnly ? saved.screenState : 'blank',
+    }
   })
   const tocVisible = !embedded || showEmbeddedToc
   const [languagePopoverOpen, setLanguagePopoverOpen] = useState(false)
@@ -376,6 +383,7 @@ export function PlayerAv({
   const [outputRegistry, setOutputRegistry] = useState<AvControllerProjectionState>(
     INITIAL_CONTROLLER_PROJECTION_STATE,
   )
+  const [projectionInitialized, setProjectionInitialized] = useState(false)
   const [missingOutputWarning, setMissingOutputWarning] = useState(false)
   const [missingOutputReason, setMissingOutputReason] = useState<'play' | 'show'>('play')
   const [livePlayback, setLivePlayback] = useState<AvProjectionPlaybackIntent | null>(null)
@@ -658,6 +666,41 @@ export function PlayerAv({
   const projectedGeometrySettings = timerProjection
     ? playerGeometrySettings
     : setlistBackgroundGeometryToAvSettings(projectedBackgroundOverride, playerGeometrySettings)
+  const startupClearCommand = useMemo(
+    () => buildAvProjectionCommand({
+      sessionId,
+      commandId: 0,
+      intent: 'clear',
+      content: { type: 'empty' },
+      contentLayer: playerContentLayer,
+      backgroundLayer: playerBackgroundLayer,
+      geometryOverlay: playerGeometryOverlay,
+      geometryOverlayRotatedBackground: playerGeometryOverlayRotatedBackground,
+      geometryOverlayOpacity: playerGeometryOverlayOpacity,
+      geometryOverlayColor: playerGeometryOverlayColor,
+      geometryOverlaySize: playerGeometryOverlaySize,
+      geometryOverlayThickness: playerGeometryOverlayThickness,
+      fallbackBackgroundLayer: playerBackgroundLayer,
+      transition: effectiveTransition,
+      screenState: 'blank',
+      itemTitle: '',
+      nextPreview: null,
+      prefersReducedMotion: reduceMotion ?? false,
+    }),
+    [
+      effectiveTransition,
+      playerBackgroundLayer,
+      playerContentLayer,
+      playerGeometryOverlay,
+      playerGeometryOverlayColor,
+      playerGeometryOverlayOpacity,
+      playerGeometryOverlayRotatedBackground,
+      playerGeometryOverlaySize,
+      playerGeometryOverlayThickness,
+      reduceMotion,
+      sessionId,
+    ],
+  )
   const backgroundLayer = selectedTimer
     ? playerBackgroundLayer
     : currentBackgroundOverride
@@ -951,12 +994,13 @@ export function PlayerAv({
   }, [sessionId, slideOnly])
 
   const openOutputWindow = useCallback(() => {
+    if (!projectionInitialized && !slideOnly) return
     const url = `/player/output?s=${encodeURIComponent(sessionId)}`
     window.open(url, newAvOutputWindowName(), 'noopener,noreferrer')
-  }, [sessionId])
+  }, [projectionInitialized, sessionId, slideOnly])
 
   useEffect(() => {
-    if (!autoOpenOutput || slideOnly || isTauri()) return
+    if (!projectionInitialized || !autoOpenOutput || slideOnly || isTauri()) return
     const effectGeneration = autoOutputEffectGeneration
     const generation = ++effectGeneration.current
     if (!autoOpenAttempted.current) {
@@ -981,9 +1025,10 @@ export function PlayerAv({
         if (effectGeneration.current === generation) closeOutput()
       })
     }
-  }, [autoOpenOutput, sessionId, slideOnly])
+  }, [autoOpenOutput, projectionInitialized, sessionId, slideOnly])
 
   const projectedContent = useMemo((): AvProjectionContent => {
+    if (projected.screenState !== 'live' && livePlayback == null) return { type: 'empty' }
     if (timerProjection) return timerProjection
     if (projectedItem.kind === 'deck' && projectedItem.mediaId && projectedItem.pages?.length) {
       const page = projectedItem.pages[projected.slideIndex] ?? projectedItem.pages[0]
@@ -1007,6 +1052,7 @@ export function PlayerAv({
     projected.slideIndex,
     projectedItem,
     projectedLines,
+    projected.screenState,
     projectedText,
     timerProjection,
   ])
@@ -1063,7 +1109,36 @@ export function PlayerAv({
   const outputSummary = summarizeAvOutputs(outputRegistry)
 
   useEffect(() => {
-    if (slideOnly) return
+    if (slideOnly || projectionInitialized) return
+    const channel = syncRef.current
+    if (!channel) return
+
+    const previousCommand = readAvProjectionSnapshot(sessionId)
+    const commandId = Math.max(
+      controllerRef.current.latestCommandId,
+      previousCommand?.commandId ?? 0,
+    ) + 1
+    const command: AvProjectionCommand = { ...startupClearCommand, commandId }
+    const now = Date.now()
+    const base = controllerRef.current
+    controllerRef.current = reduceControllerProjection(
+      {
+        ...base,
+        latestCommandId: commandId - 1,
+        latestCommand: previousCommand ?? base.latestCommand,
+      },
+      { type: 'issue', command },
+      now,
+    )
+    setOutputRegistry(controllerRef.current)
+    channel.send(command)
+    // Save the clear state before the output window loads its projection snapshot.
+    writeAvProjectionSnapshot(sessionId, command)
+    setProjectionInitialized(true)
+  }, [projectionInitialized, sessionId, slideOnly, startupClearCommand])
+
+  useEffect(() => {
+    if (slideOnly || !projectionInitialized) return
     if (skipProjectionBroadcastRef.current) {
       skipProjectionBroadcastRef.current = false
       return
@@ -1104,6 +1179,7 @@ export function PlayerAv({
 
   }, [
     livePlayback,
+    projectionInitialized,
     projectedCommand,
     projectedItem.kind,
     slideOnly,
@@ -1729,12 +1805,21 @@ export function PlayerAv({
               <TimerIcon size={PLAYER_HEADER_ICON_SIZE} className={playerHeaderIconClass} />
             </Button>
           ) : null}
-          {isTauri() ? <AvDesktopOutputs sessionId={sessionId} summary={outputSummaryLabel} autoOpen={autoOpenOutput} /> : !autoOpenOutput ? (
+          {isTauri() ? (
+            projectionInitialized || slideOnly ? (
+              <AvDesktopOutputs
+                sessionId={sessionId}
+                summary={outputSummaryLabel}
+                autoOpen={autoOpenOutput && (projectionInitialized || slideOnly)}
+              />
+            ) : null
+          ) : !autoOpenOutput ? (
           <Button
             type="button"
             variant="outline"
             size="icon"
             className={playerHeaderIconButtonClass}
+            disabled={!projectionInitialized && !slideOnly}
             aria-label={`${t('player.av.openOutput')}. ${outputSummaryLabel}`}
             aria-keyshortcuts={AV_OPEN_OUTPUT_SHORTCUT_KEY}
             title={outputSummaryLabel}
