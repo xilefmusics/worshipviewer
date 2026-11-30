@@ -1,3 +1,5 @@
+import { isNativeMediaAssetUrl, nativeMediaAssetUrl } from '@/lib/native-media-cache'
+
 /**
  * Raw binary fetch for blob image bytes. Uses `fetch` directly so the body is not parsed as JSON
  * and openapi-fetch empty-body heuristics cannot drop the payload.
@@ -6,6 +8,8 @@ const imageAccept =
   'image/avif,image/webp,image/apng,image/*,*/*;q=0.8'
 
 export function blobDataUrl(blobId: string): string {
+  const offlineUrl = nativeMediaAssetUrl(blobId)
+  if (offlineUrl) return offlineUrl
   const base = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
   const path = `/api/v1/blobs/${encodeURIComponent(blobId)}/data`
   return base ? `${base}${path}` : path
@@ -15,7 +19,7 @@ async function fetchBinaryWithCredentials(url: string, signal?: AbortSignal): Pr
   try {
     const res = await fetch(url, {
       method: 'GET',
-      credentials: 'include',
+      credentials: isNativeMediaAssetUrl(url) ? 'omit' : 'include',
       signal,
       headers: {
         Accept: imageAccept,
@@ -60,7 +64,7 @@ export async function fetchBlobBinaryWithMime(
   try {
     const res = await fetch(url, {
       method: 'GET',
-      credentials: 'include',
+      credentials: isNativeMediaAssetUrl(url) ? 'omit' : 'include',
       signal,
       headers: {
         Accept: '*/*',

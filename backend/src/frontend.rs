@@ -8,7 +8,7 @@ pub mod rest {
     use crate::error::AppError;
 
     /// Keep in sync with `frontend/app/src/lib/player/av-output-csp.ts`.
-    pub const AV_OUTPUT_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com https://www.youtube-nocookie.com https://s.ytimg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; media-src 'self' blob: https:; frame-src https://www.youtube.com https://www.youtube-nocookie.com https:; connect-src 'self' https: blob: ws: wss:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'";
+    pub const AV_OUTPUT_CSP: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com https://www.youtube-nocookie.com https://s.ytimg.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: asset: http://asset.localhost; font-src 'self'; media-src 'self' blob: https: asset: http://asset.localhost; frame-src https://www.youtube.com https://www.youtube-nocookie.com https:; connect-src 'self' https: blob: asset: http://asset.localhost ws: wss:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'";
 
     fn is_av_output_path(path: &str) -> bool {
         path == "/player/output" || path.starts_with("/player/output/")

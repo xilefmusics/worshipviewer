@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
 import { mediaAssetDataUrl } from '@/api/media-upload'
+import { isNativeMediaAssetUrl } from '@/lib/native-media-cache'
 import { AvGeometryOverlayShape } from '@/components/player/av/AvGeometryOverlayShape'
 import {
   normalizeAvBackgroundPreset,
@@ -88,7 +89,7 @@ export function AvBackgroundLayer({
               className="av-background-layer__image"
               src={mediaAssetDataUrl(layer.video.mediaId, layer.video.thumbnailAssetId)}
               alt=""
-              crossOrigin="use-credentials"
+              crossOrigin={isNativeMediaAssetUrl(mediaAssetDataUrl(layer.video.mediaId, layer.video.thumbnailAssetId)) ? undefined : 'use-credentials'}
               onError={markUnavailable}
             />
           ) : null
@@ -104,7 +105,7 @@ export function AvBackgroundLayer({
             loop
             muted
             playsInline
-            crossOrigin="use-credentials"
+            crossOrigin={isNativeMediaAssetUrl(mediaAssetDataUrl(layer.video.mediaId, layer.video.assetId)) ? undefined : 'use-credentials'}
             preload="auto"
             onError={markUnavailable}
           />
@@ -154,8 +155,9 @@ function BackgroundImage({
     const controller = new AbortController()
     let currentUrl: string | null = null
     let cancelled = false
-    void fetch(mediaAssetDataUrl(mediaId, assetId), {
-      credentials: 'include',
+    const url = mediaAssetDataUrl(mediaId, assetId)
+    void fetch(url, {
+      credentials: isNativeMediaAssetUrl(url) ? 'omit' : 'include',
       signal: controller.signal,
     })
       .then((response) => {

@@ -2,13 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 
 import { mediaAssetDataUrl } from '@/api/media-upload'
 import { cn } from '@/lib/utils'
+import { isNativeMediaAssetUrl } from '@/lib/native-media-cache'
 
 type PreviewKind = 'image' | 'pdf' | 'unknown'
 
 export type MediaDeckPageStatus = 'loading' | 'ready' | 'error'
 
 async function sniffPreview(url: string): Promise<{ kind: PreviewKind; blob: Blob }> {
-  const response = await fetch(url, { credentials: 'include' })
+  const response = await fetch(url, {
+    credentials: isNativeMediaAssetUrl(url) ? 'omit' : 'include',
+  })
   if (!response.ok) throw new Error('preview_failed')
   const blob = await response.blob()
   const header = new Uint8Array(await blob.slice(0, 5).arrayBuffer())

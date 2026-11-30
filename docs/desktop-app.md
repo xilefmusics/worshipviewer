@@ -1,6 +1,6 @@
 # Worship Viewer desktop app
 
-The desktop app is a native Tauri shell around the hosted Worship Viewer service. It downloads the interface and uses the hosted API, so an internet connection is required. It does not run a local backend or keep the app usable offline.
+The desktop app is a native Tauri shell around the hosted Worship Viewer service. It downloads the interface and uses the hosted API, so an internet connection is needed to sign in, browse the library, and load media details. Uploaded media can be saved from the media library's actions menu into the app's local data folder; saved images, videos, audio, and slide files are then read from disk during playback without a media download.
 
 ## Install
 

@@ -21,7 +21,11 @@
       }
     ],
     "security": {
-      "capabilities": ["default", "presentation"]
+      "capabilities": ["default", "presentation"],
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["$APPLOCALDATA/media-cache/**/*"]
+      }
     }
   },
   "bundle": {
