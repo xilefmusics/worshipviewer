@@ -14,6 +14,9 @@ use cpal::{
     Device, FromSample, SampleFormat, SizedSample, Stream, StreamConfig, SupportedStreamConfig,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
+use rubato::{
+    Resampler, SincFixedIn, SincInterpolationParameters, SincInterpolationType, WindowFunction,
+};
 use serde::{Deserialize, Serialize};
 use symphonia::{
     core::{
@@ -74,6 +77,154 @@ struct PlaybackState {
     decoder_eof: bool,
     stopped: bool,
     failed: bool,
+}
+
+const RESAMPLER_CHUNK_FRAMES: usize = 1024;
+const MAX_QUEUE_TRANSFER_FRAMES: usize = 2048;
+
+/// Adapts decoded stereo frames to the selected output rate off the audio
+/// callback thread.
+struct StreamingResampler {
+    source_rate: u32,
+    output_rate: u32,
+    resampler: Option<SincFixedIn<f32>>,
+    input: [Vec<f32>; 2],
+    delay_remaining: usize,
+    total_input_frames: u64,
+    emitted_frames: u64,
+}
+
+impl StreamingResampler {
+    fn new(source_rate: u32, output_rate: u32) -> Result<Self, String> {
+        let source_rate = source_rate.max(1);
+        let output_rate = output_rate.max(1);
+        let resampler = if source_rate == output_rate {
+            None
+        } else {
+            Some(
+                SincFixedIn::<f32>::new(
+                    f64::from(output_rate) / f64::from(source_rate),
+                    1.0,
+                    SincInterpolationParameters {
+                        sinc_len: 256,
+                        f_cutoff: 0.95,
+                        interpolation: SincInterpolationType::Cubic,
+                        oversampling_factor: 256,
+                        window: WindowFunction::BlackmanHarris2,
+                    },
+                    RESAMPLER_CHUNK_FRAMES,
+                    2,
+                )
+                .map_err(|error| error.to_string())?,
+            )
+        };
+        let delay_remaining = resampler.as_ref().map(Resampler::output_delay).unwrap_or(0);
+        Ok(Self {
+            source_rate,
+            output_rate,
+            resampler,
+            input: [
+                Vec::with_capacity(RESAMPLER_CHUNK_FRAMES),
+                Vec::with_capacity(RESAMPLER_CHUNK_FRAMES),
+            ],
+            delay_remaining,
+            total_input_frames: 0,
+            emitted_frames: 0,
+        })
+    }
+
+    fn reset(&mut self) {
+        for channel in &mut self.input {
+            channel.clear();
+        }
+        if let Some(resampler) = self.resampler.as_mut() {
+            resampler.reset();
+            self.delay_remaining = resampler.output_delay();
+        }
+        self.total_input_frames = 0;
+        self.emitted_frames = 0;
+    }
+
+    fn push(&mut self, frame: [f32; 2], output: &mut VecDeque<[f32; 2]>) -> Result<(), String> {
+        self.total_input_frames += 1;
+        let Some(resampler) = self.resampler.as_mut() else {
+            output.push_back(frame);
+            self.emitted_frames += 1;
+            return Ok(());
+        };
+
+        self.input[0].push(frame[0]);
+        self.input[1].push(frame[1]);
+        if self.input[0].len() == RESAMPLER_CHUNK_FRAMES {
+            let converted = resampler
+                .process(&self.input, None)
+                .map_err(|error| error.to_string())?;
+            self.append_output(converted, None, output);
+            for channel in &mut self.input {
+                channel.clear();
+            }
+        }
+        Ok(())
+    }
+
+    fn finish(&mut self, output: &mut VecDeque<[f32; 2]>) -> Result<(), String> {
+        if self.resampler.is_none() {
+            return Ok(());
+        }
+        let target_frames = (self.total_input_frames as f64 * f64::from(self.output_rate)
+            / f64::from(self.source_rate))
+        .round() as u64;
+
+        if !self.input[0].is_empty() {
+            let converted = self
+                .resampler
+                .as_mut()
+                .expect("resampler is present")
+                .process_partial(Some(&self.input[..]), None)
+                .map_err(|error| error.to_string())?;
+            self.append_output(converted, Some(target_frames), output);
+            for channel in &mut self.input {
+                channel.clear();
+            }
+        }
+
+        for _ in 0..8 {
+            if self.emitted_frames >= target_frames {
+                break;
+            }
+            let converted = self
+                .resampler
+                .as_mut()
+                .expect("resampler is present")
+                .process_partial(None::<&[Vec<f32>]>, None)
+                .map_err(|error| error.to_string())?;
+            let frames_before = self.emitted_frames;
+            self.append_output(converted, Some(target_frames), output);
+            if self.emitted_frames == frames_before {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    fn append_output(
+        &mut self,
+        converted: Vec<Vec<f32>>,
+        target_frames: Option<u64>,
+        output: &mut VecDeque<[f32; 2]>,
+    ) {
+        for (left, right) in converted[0].iter().zip(&converted[1]) {
+            if self.delay_remaining > 0 {
+                self.delay_remaining -= 1;
+                continue;
+            }
+            if target_frames.is_some_and(|target| self.emitted_frames >= target) {
+                break;
+            }
+            output.push_back([*left, *right]);
+            self.emitted_frames += 1;
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -442,19 +593,19 @@ where
         .build_output_stream::<T, _, _>(
             config,
             move |output: &mut [T], _| {
+                output.fill(T::from_sample(0.0));
+                let Ok(mut state) = control.state.lock() else {
+                    return;
+                };
+                if state.paused || state.ended || state.stopped {
+                    return;
+                }
                 for frame in output.chunks_mut(channels) {
-                    frame.fill(T::from_sample(0.0));
-                    let Ok(mut state) = control.state.try_lock() else {
-                        continue;
-                    };
-                    if state.paused || state.ended || state.stopped {
-                        continue;
-                    }
                     let Some(samples) = state.samples.pop_front() else {
                         if state.decoder_eof {
                             state.ended = true;
                         }
-                        continue;
+                        break;
                     };
                     if channel_start + 1 < frame.len() && !state.muted {
                         frame[channel_start] = T::from_sample(samples[0] * state.volume);
@@ -622,6 +773,20 @@ fn decode_loop(path: PathBuf, control: Arc<PlaybackControl>) {
     };
     let track_id = track.id;
     let source_rate = track.codec_params.sample_rate.unwrap_or(48_000);
+    let output_rate = control
+        .state
+        .lock()
+        .map(|state| state.sample_rate)
+        .unwrap_or(48_000);
+    let mut resampler = match StreamingResampler::new(source_rate, output_rate) {
+        Ok(resampler) => resampler,
+        Err(error) => {
+            eprintln!("Could not initialize uploaded media resampler: {error}");
+            mark_failed(&control);
+            let _ = fs::remove_file(path);
+            return;
+        }
+    };
     let decoder = get_codecs().make(&track.codec_params, &DecoderOptions::default());
     let mut decoder = match decoder {
         Ok(decoder) => decoder,
@@ -634,21 +799,18 @@ fn decode_loop(path: PathBuf, control: Arc<PlaybackControl>) {
     };
     let mut sample_buffer: Option<SampleBuffer<f32>> = None;
     let mut packet_samples: VecDeque<[f32; 2]> = VecDeque::new();
-    let mut resample_phase = 0u64;
-    loop {
-        let (seek_to, paused, stopped, buffered, output_rate, decoder_eof, looped) =
-            match control.state.lock() {
-                Ok(mut state) => (
-                    state.seek_to.take(),
-                    state.paused,
-                    state.stopped,
-                    state.samples.len(),
-                    state.sample_rate,
-                    state.decoder_eof,
-                    state.looped,
-                ),
-                Err(_) => break,
-            };
+    'decode: loop {
+        let (seek_to, paused, stopped, buffered, decoder_eof, looped) = match control.state.lock() {
+            Ok(mut state) => (
+                state.seek_to.take(),
+                state.paused,
+                state.stopped,
+                state.samples.len(),
+                state.decoder_eof,
+                state.looped,
+            ),
+            Err(_) => break,
+        };
         if stopped {
             break;
         }
@@ -669,29 +831,46 @@ fn decode_loop(path: PathBuf, control: Arc<PlaybackControl>) {
             decoder.reset();
             packet_samples.clear();
             sample_buffer = None;
-            resample_phase = 0;
+            resampler.reset();
             if let Ok(mut state) = control.state.lock() {
                 state.decoder_eof = false;
             }
-        }
-        if decoder_eof {
-            thread::sleep(Duration::from_millis(10));
-            continue;
         }
         if paused || buffered >= output_rate as usize * 3 {
             thread::sleep(Duration::from_millis(8));
             continue;
         }
-        if let Some(sample) = packet_samples.pop_front() {
+        if !packet_samples.is_empty() {
             if let Ok(mut state) = control.state.lock() {
-                state.samples.push_back(sample);
+                let queue_capacity = state.sample_rate as usize * 3;
+                let transfer_count = packet_samples
+                    .len()
+                    .min(queue_capacity.saturating_sub(state.samples.len()))
+                    .min(MAX_QUEUE_TRANSFER_FRAMES);
+                for _ in 0..transfer_count {
+                    if let Some(sample) = packet_samples.pop_front() {
+                        state.samples.push_back(sample);
+                    }
+                }
             }
+            continue;
+        }
+        if decoder_eof {
+            thread::sleep(Duration::from_millis(10));
             continue;
         }
         let packet = match format.next_packet() {
             Ok(packet) => packet,
             Err(error) => {
                 let end_of_stream = is_end_of_stream(&error);
+                if end_of_stream
+                    && looped
+                    && let Err(error) = resampler.finish(&mut packet_samples)
+                {
+                    eprintln!("Could not flush uploaded media resampler: {error}");
+                    mark_failed(&control);
+                    break 'decode;
+                }
                 if end_of_stream
                     && looped
                     && format
@@ -705,14 +884,18 @@ fn decode_loop(path: PathBuf, control: Arc<PlaybackControl>) {
                         .is_ok()
                 {
                     decoder.reset();
-                    packet_samples.clear();
                     sample_buffer = None;
-                    resample_phase = 0;
+                    resampler.reset();
                     if let Ok(mut state) = control.state.lock() {
                         state.decoder_eof = false;
                         state.ended = false;
                     }
                     continue;
+                }
+                if end_of_stream && let Err(error) = resampler.finish(&mut packet_samples) {
+                    eprintln!("Could not flush uploaded media resampler: {error}");
+                    mark_failed(&control);
+                    break 'decode;
                 }
                 if let Ok(mut state) = control.state.lock() {
                     state.decoder_eof = true;
@@ -749,10 +932,10 @@ fn decode_loop(path: PathBuf, control: Arc<PlaybackControl>) {
             } else {
                 left
             };
-            resample_phase += u64::from(output_rate);
-            while resample_phase >= u64::from(source_rate) {
-                packet_samples.push_back([left, right]);
-                resample_phase -= u64::from(source_rate);
+            if let Err(error) = resampler.push([left, right], &mut packet_samples) {
+                eprintln!("Could not resample uploaded media: {error}");
+                mark_failed(&control);
+                break 'decode;
             }
         }
     }
@@ -849,6 +1032,43 @@ mod tests {
             wav.extend_from_slice(&sample.to_le_bytes());
         }
         wav
+    }
+
+    #[test]
+    fn resamples_44100_hz_audio_to_48000_hz_without_changing_pitch_or_duration() {
+        const SOURCE_RATE: u32 = 44_100;
+        const OUTPUT_RATE: u32 = 48_000;
+        const FREQUENCY_HZ: f32 = 440.0;
+
+        let mut resampler = StreamingResampler::new(SOURCE_RATE, OUTPUT_RATE).unwrap();
+        let mut output = VecDeque::new();
+        for frame in 0..SOURCE_RATE {
+            let sample = 0.5
+                * (frame as f32 * FREQUENCY_HZ * std::f32::consts::TAU / SOURCE_RATE as f32).sin();
+            resampler.push([sample, sample], &mut output).unwrap();
+        }
+        resampler.finish(&mut output).unwrap();
+
+        assert_eq!(output.len(), OUTPUT_RATE as usize);
+        let stable_output = output.iter().skip(1_000).take(output.len() - 2_000);
+        let rms = (stable_output
+            .map(|frame| f64::from(frame[0]).powi(2))
+            .sum::<f64>()
+            / (OUTPUT_RATE - 2_000) as f64)
+            .sqrt();
+        assert!((0.34..0.36).contains(&rms));
+
+        let positive_crossings = output
+            .iter()
+            .skip(1_000)
+            .zip(output.iter().skip(1_001))
+            .take(OUTPUT_RATE as usize - 2_001)
+            .filter(|(before, after)| before[0] <= 0.0 && after[0] > 0.0)
+            .count();
+        assert!(
+            (421..=423).contains(&positive_crossings),
+            "expected about 422 crossings in the stable signal region, got {positive_crossings}"
+        );
     }
 
     #[test]
