@@ -1,15 +1,13 @@
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 
 import { fetchSessionsPage } from '@/api/teams-sessions-fetch'
-import { useHubSearch } from '@/hooks/useHubSearch'
 import { useOnline } from '@/hooks/use-online'
 import { getNextPageIndex } from '@/lib/list-pagination'
 import { sessionsListKey } from '@/lib/teams-sessions-keys'
 
 export function useSessionsList() {
   const queryClient = useQueryClient()
-  const { debouncedQ } = useHubSearch()
-  const q = debouncedQ
+  const q = ''
   const online = useOnline()
   return useInfiniteQuery({
     queryKey: sessionsListKey(q),

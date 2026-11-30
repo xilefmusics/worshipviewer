@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use actix_web::{
-    HttpResponse,
+    HttpRequest, HttpResponse,
     cookie::{Cookie, SameSite},
     get,
     http::header,
@@ -162,6 +162,7 @@ async fn begin_login(
 #[get("/callback")]
 #[allow(clippy::too_many_arguments)] // Actix injects one `Data<_>` per dependency.
 async fn callback(
+    req: HttpRequest,
     db: Data<Database>,
     user_svc: Data<UserServiceHandle>,
     session_svc: Data<SessionServiceHandle>,
@@ -338,10 +339,15 @@ async fn callback(
     };
 
     let session = match session_svc
-        .create_session(Session::new(
-            user.clone(),
-            cookie_cfg.session_ttl_seconds as i64,
-        ))
+        .create_session(
+            Session::new(user.clone(), cookie_cfg.session_ttl_seconds as i64).with_client_info(
+                crate::client_info::from_user_agent(
+                    req.headers()
+                        .get(header::USER_AGENT)
+                        .and_then(|value| value.to_str().ok()),
+                ),
+            ),
+        )
         .await
     {
         Ok(s) => s,

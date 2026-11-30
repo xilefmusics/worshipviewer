@@ -126,8 +126,12 @@ export function CommandPalette({
     onOpenChange(false)
   }
 
-  function go(to: HubNavigateTarget) {
-    void navigate({ to })
+  function go(to: HubNavigateTarget, settingsTab?: 'connections') {
+    if (to === '/settings' && settingsTab) {
+      void navigate({ to, search: { tab: settingsTab } })
+    } else {
+      void navigate({ to })
+    }
     beginClose()
   }
 
@@ -274,7 +278,7 @@ export function CommandPalette({
                       value={cmd.value}
                       keywords={[...cmd.keywords, t(cmd.labelKey)]}
                       className="cursor-pointer rounded-md px-2 py-2 text-sm text-[var(--color-foreground)] aria-selected:bg-[var(--color-muted)]"
-                      onSelect={() => go(cmd.to)}
+                      onSelect={() => go(cmd.to, cmd.settingsTab)}
                     >
                       {t(cmd.labelKey)}
                     </Command.Item>

@@ -9,6 +9,7 @@ All notable changes to Worship Viewer are documented here. The format follows [K
 
 ### Added
 
+- Connected device management in account settings, including browser and operating-system details, session duration, and disconnect controls.
 - Read-only remote MCP access to songs, setlists, and collections with OAuth consent, token rotation, and connected-app management.
 - Setlist songs can save AV foreground and geometry settings alongside background overrides, with previews and explicit Save and Cancel controls. Room snapshots retain these settings.
 - Native Tauri desktop apps for macOS, Windows, and Linux, with system-browser Google sign-in and release installers.

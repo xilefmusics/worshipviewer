@@ -2358,8 +2358,14 @@ export interface components {
         };
         /**
          * @description Wire representation of a session. `user` is a [`TeamUser`] link unless the client
-         *     passes `expand=user`, in which case it is the full [`User`] object.
+         *     passes `expand=user`, in which case it is the full [`User`] object. `client_info` contains
+         *     best-effort parsed sign-in browser and device details; raw User-Agent values are not stored.
          * @example {
+         *       "client_info": {
+         *         "browser": "Firefox",
+         *         "device_type": "desktop",
+         *         "operating_system": "Linux"
+         *       },
          *       "created_at": "2024-01-01T12:00:00Z",
          *       "expires_at": "2025-01-01T12:00:00Z",
          *       "id": "550e8400-e29b-41d4-a716-446655440000",
@@ -2370,6 +2376,7 @@ export interface components {
          *     }
          */
         SessionBody: {
+            client_info?: components["schemas"]["SessionClientInfo"] | null;
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -2377,6 +2384,14 @@ export interface components {
             id: string;
             user: components["schemas"]["SessionUserBody"];
         };
+        /** @description Best-effort, parsed client details captured when a session is created by sign-in. */
+        SessionClientInfo: {
+            browser?: string | null;
+            device_type?: components["schemas"]["SessionDeviceType"] | null;
+            operating_system?: string | null;
+        };
+        /** @enum {string} */
+        SessionDeviceType: "desktop" | "mobile" | "tablet";
         SessionUserBody: components["schemas"]["User"] | components["schemas"]["TeamUser"];
         /**
          * @example {

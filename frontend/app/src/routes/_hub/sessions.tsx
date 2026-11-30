@@ -1,11 +1,11 @@
-import { createFileRoute } from '@tanstack/react-router'
-
-import { SessionsListView } from '@/components/sessions/SessionsListView'
+import { createFileRoute, redirect } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/_hub/sessions')({
-  component: SessionsRoute,
+  beforeLoad: () => {
+    throw redirect({
+      to: '/settings',
+      search: { tab: 'connections' },
+      replace: true,
+    })
+  },
 })
-
-function SessionsRoute() {
-  return <SessionsListView />
-}

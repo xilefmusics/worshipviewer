@@ -3254,8 +3254,13 @@
         "type": "object"
       },
       "SessionBody": {
-        "description": "Wire representation of a session. `user` is a [`TeamUser`] link unless the client\npasses `expand=user`, in which case it is the full [`User`] object.",
+        "description": "Wire representation of a session. `user` is a [`TeamUser`] link unless the client\npasses `expand=user`, in which case it is the full [`User`] object. `client_info` contains\nbest-effort parsed sign-in browser and device details; raw User-Agent values are not stored.",
         "example": {
+          "client_info": {
+            "browser": "Firefox",
+            "device_type": "desktop",
+            "operating_system": "Linux"
+          },
           "created_at": "2024-01-01T12:00:00Z",
           "expires_at": "2025-01-01T12:00:00Z",
           "id": "550e8400-e29b-41d4-a716-446655440000",
@@ -3265,6 +3270,16 @@
           }
         },
         "properties": {
+          "client_info": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionClientInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -3287,6 +3302,42 @@
           "expires_at"
         ],
         "type": "object"
+      },
+      "SessionClientInfo": {
+        "description": "Best-effort, parsed client details captured when a session is created by sign-in.",
+        "properties": {
+          "browser": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "device_type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionDeviceType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "operating_system": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "SessionDeviceType": {
+        "enum": [
+          "desktop",
+          "mobile",
+          "tablet"
+        ],
+        "type": "string"
       },
       "SessionUserBody": {
         "oneOf": [

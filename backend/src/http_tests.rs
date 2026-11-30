@@ -25,7 +25,7 @@ use actix_web::middleware::Compat;
 use actix_web::web::Data;
 use actix_web::{App, test};
 use anyhow::Result as AnyResult;
-use shared::user::Session;
+use shared::user::{Session, SessionClientInfo, SessionDeviceType};
 
 use crate::database::Database;
 use crate::docs;
@@ -1444,6 +1444,11 @@ mod session_admin_gates {
         let body: serde_json::Value = test::read_body_json(resp).await;
         let sessions = body.as_array().expect("array");
         assert_eq!(sessions.len(), 2, "User A should see exactly 2 sessions");
+        assert!(
+            sessions
+                .iter()
+                .all(|session| session["client_info"].is_null())
+        );
     }
 
     /// BLC-SESS-003: user with a single session sees exactly one entry.
@@ -1451,7 +1456,13 @@ mod session_admin_gates {
     async fn blc_sess_003_single_session_returns_one_entry() {
         let db = test_db().await.unwrap();
         let user = create_user(&db, "sess-one@test.local").await.unwrap();
-        let token = create_session_token(&db, user).await.unwrap();
+        let session = Session::new(user, 3600).with_client_info(Some(SessionClientInfo {
+            browser: Some("Chrome".into()),
+            operating_system: Some("Windows".into()),
+            device_type: Some(SessionDeviceType::Desktop),
+        }));
+        let token = session.id.clone();
+        session_service(&db).create_session(session).await.unwrap();
 
         let app = test::init_service(build_app(db.clone())).await;
         let req = test::TestRequest::get()
@@ -1462,6 +1473,9 @@ mod session_admin_gates {
         assert_eq!(resp.status(), StatusCode::OK);
         let body: serde_json::Value = test::read_body_json(resp).await;
         assert_eq!(body.as_array().expect("array").len(), 1);
+        assert_eq!(body[0]["client_info"]["browser"], "Chrome");
+        assert_eq!(body[0]["client_info"]["operating_system"], "Windows");
+        assert_eq!(body[0]["client_info"]["device_type"], "desktop");
     }
 
     /// BLC-SESS-003: `SessionBody` omits audit metrics; `GET /users/me/session/metrics` returns them.

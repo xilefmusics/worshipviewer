@@ -70,6 +70,14 @@ vi.mock('@/lib/logout-queue', () => ({
   performLogout: vi.fn().mockResolvedValue(undefined),
 }))
 
+vi.mock('@/components/settings/McpConnectionsSettings', () => ({
+  McpConnectionsSettings: () => 'connected apps block',
+}))
+
+vi.mock('@/components/sessions/SessionsListView', () => ({
+  ConnectedDevicesSettings: () => 'connected devices block',
+}))
+
 beforeEach(() => {
   isTauri.mockReturnValue(true)
   navigate.mockReset()
@@ -89,6 +97,20 @@ afterEach(() => {
 })
 
 describe('SettingsView', () => {
+  it('shows connected apps followed by connected devices on Connections', () => {
+    const { container } = render(<SettingsView activeTab="connections" />)
+    const panel = container.querySelector('#settings-panel-connections')
+    expect(panel?.textContent).toContain('connected apps block')
+    expect(panel?.textContent).toContain('connected devices block')
+    expect(panel?.textContent?.indexOf('connected apps block'))
+      .toBeLessThan(panel?.textContent?.indexOf('connected devices block') ?? -1)
+  })
+
+  it('removes the sessions shortcut from General', () => {
+    render(<SettingsView activeTab="general" />)
+    expect(screen.queryByText('sessions.connectedDevicesTitle')).not.toBeInTheDocument()
+  })
+
   it('defaults, stores, and restores the chord-song font scale in the Player tab', () => {
     const first = render(<SettingsView activeTab="player" />)
     const slider = screen.getByRole('slider', {
