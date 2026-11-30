@@ -209,3 +209,36 @@ fn session_cookie(session_id: &str, cfg: &CookieConfig) -> Cookie<'static> {
 
     builder.finish()
 }
+
+#[cfg(test)]
+mod cookie_tests {
+    use super::session_cookie;
+    use crate::settings::CookieConfig;
+
+    fn config(secure: bool) -> CookieConfig {
+        CookieConfig {
+            name: "sso_session".into(),
+            secure,
+            session_ttl_seconds: 3600,
+            post_login_path: "/".into(),
+        }
+    }
+
+    #[test]
+    fn otp_session_cookie_carries_secure_flag_when_enabled() {
+        assert!(
+            session_cookie("session-id", &config(true))
+                .secure()
+                .unwrap_or(false)
+        );
+    }
+
+    #[test]
+    fn otp_session_cookie_preserves_local_http_configuration() {
+        assert!(
+            !session_cookie("session-id", &config(false))
+                .secure()
+                .unwrap_or(false)
+        );
+    }
+}

@@ -43,6 +43,7 @@ async fn main() -> AnyResult<()> {
     backend::observability::init()?;
 
     let production = backend::observability::is_production();
+    validate_cookie_security(&settings, production)?;
     if production && settings.initial_admin_user_test_session {
         anyhow::bail!(
             "refusing to start: initial_admin_user_test_session is enabled under WORSHIP_PRODUCTION or RUST_ENV=production"
@@ -319,4 +320,51 @@ async fn main() -> AnyResult<()> {
     .run()
     .await
     .context("server exited unexpectedly")
+}
+
+fn validate_cookie_security(settings: &Settings, production: bool) -> AnyResult<()> {
+    if production && !settings.cookie_secure {
+        anyhow::bail!(
+            "refusing to start: COOKIE_SECURE must be true under WORSHIP_PRODUCTION or RUST_ENV=production"
+        );
+    }
+
+    if !settings.cookie_secure {
+        tracing::warn!(
+            "COOKIE_SECURE=false: authentication cookies may be sent over HTTP; use only for local HTTP development"
+        );
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_cookie_security;
+    use backend::settings::Settings;
+
+    #[test]
+    fn production_requires_secure_cookies() {
+        let insecure_settings = Settings {
+            cookie_secure: false,
+            ..Settings::default()
+        };
+        let error = validate_cookie_security(&insecure_settings, true).unwrap_err();
+        assert!(error.to_string().contains("COOKIE_SECURE"));
+
+        let secure_settings = Settings {
+            cookie_secure: true,
+            ..Settings::default()
+        };
+        assert!(validate_cookie_security(&secure_settings, true).is_ok());
+    }
+
+    #[test]
+    fn insecure_cookies_remain_allowed_outside_production() {
+        let settings = Settings {
+            cookie_secure: false,
+            ..Settings::default()
+        };
+        assert!(validate_cookie_security(&settings, false).is_ok());
+    }
 }

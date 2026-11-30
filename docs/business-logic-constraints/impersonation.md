@@ -22,7 +22,9 @@ capability is disabled by default with `IMPERSONATION_ENABLED=false`.
 - **BLC-IMP-004:** `POST /api/v1/users/{user_id}/impersonation` creates a
   server-backed record bound to the actor's current session and sets only the
   opaque `wv_impersonation` session cookie. The cookie is `HttpOnly`,
-  `SameSite=Lax`, path `/`, and `Secure` when `COOKIE_SECURE=true`.
+  `SameSite=Lax`, path `/`, and `Secure` when `COOKIE_SECURE=true`. Production
+  startup requires `COOKIE_SECURE=true`; false is retained for local HTTP
+  development only.
 - **BLC-IMP-005:** A browser impersonation cookie is ignored for every request
   carrying `Authorization: Bearer ...`; bearer requests use only their bearer
   session.
