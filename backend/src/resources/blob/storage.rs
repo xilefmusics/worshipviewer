@@ -33,6 +33,10 @@ impl FsBlobStorage {
 
         // Blob ids come from database record keys. Keep them as a single safe
         // filename component before using them in any filesystem operation.
+        if blob.id.contains("..") || blob.id.contains('/') || blob.id.contains('\\') {
+            return Err(AppError::Internal("blob has invalid id for storage".into()));
+        }
+
         if !blob
             .id
             .bytes()
