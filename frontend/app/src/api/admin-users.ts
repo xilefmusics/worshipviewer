@@ -21,13 +21,13 @@ export function getAdminUsersNextPageParam(
 
 export async function fetchAdminUsersPage(
   queryClient: QueryClient,
-  args: { page: number; q: string; signal?: AbortSignal },
+  args: { page: number; q: string; pageSize?: number; signal?: AbortSignal },
 ): Promise<{ items: AdminUser[]; total: number | undefined }> {
   const result = await api.GET('/api/v1/users', {
     params: {
       query: {
         page: args.page,
-        page_size: ADMIN_USERS_PAGE_SIZE,
+        page_size: args.pageSize ?? ADMIN_USERS_PAGE_SIZE,
         q: args.q.trim() || undefined,
       },
     },
@@ -42,4 +42,15 @@ export async function fetchAdminUsersPage(
   }
 
   return { items: result.data, total: parseTotalCount(result.response) }
+}
+
+export async function fetchAdminUserCount(
+  queryClient: QueryClient,
+  signal?: AbortSignal,
+): Promise<number> {
+  const result = await fetchAdminUsersPage(queryClient, { page: 0, q: '', pageSize: 1, signal })
+  if (result.total === undefined) {
+    throw new Error('Could not load the total user count.')
+  }
+  return result.total
 }
