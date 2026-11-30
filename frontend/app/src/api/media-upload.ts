@@ -1,5 +1,6 @@
 import { parseProblemResponse } from '@/api/problem'
 import type { Media } from '@/api/media'
+import { nativeMediaAssetUrl } from '@/lib/native-media-cache'
 
 export type UploadMediaKind = 'video' | 'audio' | 'image' | 'pdf' | 'svg'
 type CreateUploadedMediaKind = 'image' | 'video' | 'audio' | 'slide_deck'
@@ -24,6 +25,8 @@ function apiUrl(path: string): string {
 }
 
 export function mediaAssetDataUrl(mediaId: string, assetId: string): string {
+  const offlineUrl = nativeMediaAssetUrl(assetId)
+  if (offlineUrl) return offlineUrl
   return apiUrl(`/api/v1/media/${encodeURIComponent(mediaId)}/assets/${encodeURIComponent(assetId)}/data`)
 }
 

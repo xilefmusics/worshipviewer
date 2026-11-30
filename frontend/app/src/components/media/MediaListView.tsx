@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { isTauri } from '@tauri-apps/api/core'
 import { useNavigate } from '@tanstack/react-router'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -21,6 +22,8 @@ import { CopyIcon } from '@/components/icons/lucide-animated/copy-icon'
 import { LayersIcon } from '@/components/icons/lucide-animated/layers-icon'
 import { PencilIcon } from '@/components/icons/lucide-animated/pencil-icon'
 import { TrashIcon } from '@/components/icons/lucide-animated/trash-icon'
+import { DownloadIcon } from '@/components/icons/lucide-animated/download-icon'
+import { DownloadCheckIcon } from '@/components/icons/lucide-animated/download-check-icon'
 import { DeckPagePreview } from '@/components/media/DeckPagePreview'
 import {
   HUB_ACTION_ICON_CLASS,
@@ -47,6 +50,14 @@ import { useWritableTeams } from '@/hooks/useWritableTeams'
 import { useOnline } from '@/hooks/use-online'
 import { getNextPageIndex } from '@/lib/list-pagination'
 import { mediaDisplayKind } from '@/lib/media-display'
+import {
+  cacheOfflineMediaItem,
+  isNativeMediaAssetUrl,
+  isOfflineMediaItemCached,
+  offlineMediaAssetIds,
+  removeOfflineMediaItem,
+  subscribeOfflineMediaCache,
+} from '@/lib/native-media-cache'
 import { getTeamDisplayName } from '@/lib/team-display-name'
 import { canEditTeamLibrary } from '@/lib/team-permissions'
 import { cn } from '@/lib/utils'
@@ -184,7 +195,7 @@ function MediaRowPreview({ media }: { media: Media }) {
           src={imageUrl}
           alt=""
           loading="lazy"
-          crossOrigin="use-credentials"
+          crossOrigin={isNativeMediaAssetUrl(imageUrl) ? undefined : 'use-credentials'}
           draggable={false}
           className="size-full object-cover"
           onError={() => setFailedImageUrl(imageUrl)}
@@ -232,6 +243,12 @@ function MediaRow({ media, canMove, onPlay, onEdit, onMove, onDelete }: MediaRow
   const { data: ownerTeam, isPending: ownerTeamPending, isError: ownerTeamError } = useTeamDetail(media.owner)
   const online = useOnline()
   const [itemHot, setItemHot] = useState<string | null>(null)
+  const nativeApp = isTauri()
+  const offlineAssetIds = useMemo(() => offlineMediaAssetIds(media), [media])
+  const canCacheOffline = nativeApp && offlineAssetIds.length > 0
+  const [offlineCached, setOfflineCached] = useState(() =>
+    isOfflineMediaItemCached(media.id, offlineAssetIds),
+  )
   const canEdit = Boolean(ownerTeam && user?.id && canEditTeamLibrary(ownerTeam, user.id))
   const kind = mediaDisplayKind(media)
   const teamLabel = useMemo(() => {
@@ -257,6 +274,25 @@ function MediaRow({ media, canMove, onPlay, onEdit, onMove, onDelete }: MediaRow
     onError: (cause: Error) =>
       toast.error(t('media.actions.backgroundFailed'), { description: cause.message }),
   })
+  const cacheOfflineMutation = useMutation({
+    mutationFn: () => cacheOfflineMediaItem(media.id, offlineAssetIds),
+    onSuccess: () => toast.success(t('media.actions.cachedOffline')),
+    onError: (cause: Error) =>
+      toast.error(t('media.actions.cacheOfflineFailed'), { description: cause.message }),
+  })
+  const removeOfflineMutation = useMutation({
+    mutationFn: () => removeOfflineMediaItem(media.id),
+    onSuccess: () => toast.success(t('media.actions.removedOfflineCopy')),
+    onError: (cause: Error) =>
+      toast.error(t('media.actions.removeOfflineCopyFailed'), { description: cause.message }),
+  })
+
+  useEffect(() => {
+    const updateStatus = () => setOfflineCached(isOfflineMediaItemCached(media.id, offlineAssetIds))
+    updateStatus()
+    return subscribeOfflineMediaCache(updateStatus)
+  }, [media.id, offlineAssetIds])
+
   return (
     <div className="flex min-h-16 items-center gap-3 border-b border-[var(--color-border)] py-2 last:border-b-0">
       <button
@@ -282,7 +318,7 @@ function MediaRow({ media, canMove, onPlay, onEdit, onMove, onDelete }: MediaRow
           </span>
         </span>
       </button>
-      {canEdit ? (
+      {canEdit || canCacheOffline ? (
         <HubActionsDrawer
           title={media.title}
           triggerAriaLabel={t('media.row.actionsAria', { title: media.title })}
@@ -291,47 +327,80 @@ function MediaRow({ media, canMove, onPlay, onEdit, onMove, onDelete }: MediaRow
             <div className="px-2 pb-1 text-xs font-semibold text-[var(--color-muted-foreground)]">
               {t('hub.actions.general')}
             </div>
-            <HubActionItem onSelect={onEdit} onHoverChange={(hot) => setItemHot(hot ? 'edit' : null)}>
-              <PencilIcon isHovered={itemHot === 'edit'} size={16} className={HUB_ACTION_ICON_CLASS} />
-              {t('media.actions.edit')}
-            </HubActionItem>
-            {media.content.type === 'image' || media.content.type === 'video' ? (
+            {canCacheOffline ? (
               <HubActionItem
-                disabled={!online || backgroundMutation.isPending}
-                title={!online ? t('hub.createOfflineHint') : undefined}
-                onSelect={() => backgroundMutation.mutate(media.is_background !== true)}
-                onHoverChange={(hot) => setItemHot(hot ? 'background' : null)}
+                disabled={cacheOfflineMutation.isPending || removeOfflineMutation.isPending}
+                onSelect={() =>
+                  offlineCached
+                    ? removeOfflineMutation.mutate()
+                    : cacheOfflineMutation.mutate()
+                }
+                onHoverChange={(hot) => setItemHot(hot ? 'offline' : null)}
               >
-                <LayersIcon isHovered={itemHot === 'background'} size={16} className={HUB_ACTION_ICON_CLASS} />
-                {media.is_background === true
-                  ? t('media.actions.removeBackground')
-                  : t('media.actions.setBackground')}
+                {offlineCached ? (
+                  <DownloadCheckIcon size={16} className={HUB_ACTION_ICON_CLASS} />
+                ) : (
+                  <DownloadIcon isHovered={itemHot === 'offline'} size={16} className={HUB_ACTION_ICON_CLASS} />
+                )}
+                {cacheOfflineMutation.isPending
+                  ? t('media.actions.cachingOffline')
+                  : removeOfflineMutation.isPending
+                    ? t('media.actions.removingOfflineCopy')
+                    : offlineCached
+                      ? t('media.actions.removeOfflineCopy')
+                      : t('media.actions.cacheOfflineCopy')}
               </HubActionItem>
             ) : null}
-            <HubActionItem
-              disabled={duplicateMutation.isPending}
-              onSelect={() => duplicateMutation.mutate()}
-              onHoverChange={(hot) => setItemHot(hot ? 'duplicate' : null)}
-            >
-              <CopyIcon isHovered={itemHot === 'duplicate'} size={16} className={HUB_ACTION_ICON_CLASS} />
-              {t('media.actions.duplicate')}
-            </HubActionItem>
-            {canMove ? (
-              <HubActionItem onSelect={onMove} onHoverChange={(hot) => setItemHot(hot ? 'move' : null)}>
-                <ArrowRightLeftIcon size={16} className={HUB_ACTION_ICON_CLASS} />
-                {t('media.actions.move')}
-              </HubActionItem>
+            {canCacheOffline && canEdit ? <HubActionSeparator /> : null}
+            {canEdit ? (
+              <>
+                <HubActionItem onSelect={onEdit} onHoverChange={(hot) => setItemHot(hot ? 'edit' : null)}>
+                  <PencilIcon isHovered={itemHot === 'edit'} size={16} className={HUB_ACTION_ICON_CLASS} />
+                  {t('media.actions.edit')}
+                </HubActionItem>
+                {media.content.type === 'image' || media.content.type === 'video' ? (
+                  <HubActionItem
+                    disabled={!online || backgroundMutation.isPending}
+                    title={!online ? t('hub.createOfflineHint') : undefined}
+                    onSelect={() => backgroundMutation.mutate(media.is_background !== true)}
+                    onHoverChange={(hot) => setItemHot(hot ? 'background' : null)}
+                  >
+                    <LayersIcon isHovered={itemHot === 'background'} size={16} className={HUB_ACTION_ICON_CLASS} />
+                    {media.is_background === true
+                      ? t('media.actions.removeBackground')
+                      : t('media.actions.setBackground')}
+                  </HubActionItem>
+                ) : null}
+                <HubActionItem
+                  disabled={duplicateMutation.isPending}
+                  onSelect={() => duplicateMutation.mutate()}
+                  onHoverChange={(hot) => setItemHot(hot ? 'duplicate' : null)}
+                >
+                  <CopyIcon isHovered={itemHot === 'duplicate'} size={16} className={HUB_ACTION_ICON_CLASS} />
+                  {t('media.actions.duplicate')}
+                </HubActionItem>
+                {canMove ? (
+                  <HubActionItem onSelect={onMove} onHoverChange={(hot) => setItemHot(hot ? 'move' : null)}>
+                    <ArrowRightLeftIcon size={16} className={HUB_ACTION_ICON_CLASS} />
+                    {t('media.actions.move')}
+                  </HubActionItem>
+                ) : null}
+              </>
             ) : null}
           </div>
-          <HubActionSeparator />
-          <HubActionItem
-            destructive
-            onSelect={onDelete}
-            onHoverChange={(hot) => setItemHot(hot ? 'delete' : null)}
-          >
-            <TrashIcon isHovered={itemHot === 'delete'} size={16} className="shrink-0" />
-            {t('media.actions.delete')}
-          </HubActionItem>
+          {canEdit ? (
+            <>
+              <HubActionSeparator />
+              <HubActionItem
+                destructive
+                onSelect={onDelete}
+                onHoverChange={(hot) => setItemHot(hot ? 'delete' : null)}
+              >
+                <TrashIcon isHovered={itemHot === 'delete'} size={16} className="shrink-0" />
+                {t('media.actions.delete')}
+              </HubActionItem>
+            </>
+          ) : null}
         </HubActionsDrawer>
       ) : null}
     </div>

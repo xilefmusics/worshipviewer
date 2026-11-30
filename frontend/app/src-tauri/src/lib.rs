@@ -1,4 +1,5 @@
 mod audio;
+mod offline_media;
 mod presentation;
 
 use std::sync::{Mutex, OnceLock};
@@ -290,6 +291,10 @@ pub fn run() {
             audio::audio_stop,
             audio::audio_stop_timer,
             audio::audio_playback_state,
+            offline_media::cache_offline_media_asset,
+            offline_media::offline_media_asset_path,
+            offline_media::remove_offline_media_asset,
+            offline_media::clear_offline_media_cache,
             presentation::presentation_displays,
             presentation::presentation_start,
             presentation::presentation_ready,

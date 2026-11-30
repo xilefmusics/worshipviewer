@@ -1,6 +1,7 @@
 import { useEffect, useRef, type CSSProperties, type RefObject } from 'react'
 
 import { cn } from '@/lib/utils'
+import { isNativeMediaAssetUrl } from '@/lib/native-media-cache'
 import type { AvGeometryOverlay } from '@/lib/player/av-preferences'
 
 type BackgroundCutout = { key: string; clipPath: string }
@@ -210,7 +211,7 @@ function RotatedBackgroundFill({
         loop
         muted
         playsInline
-        crossOrigin="use-credentials"
+        crossOrigin={isNativeMediaAssetUrl(src) ? undefined : 'use-credentials'}
         preload="auto"
         aria-hidden
       />
@@ -221,7 +222,7 @@ function RotatedBackgroundFill({
         className="av-geometry-overlay__background-fill"
         src={poster}
         alt=""
-        crossOrigin="use-credentials"
+        crossOrigin={isNativeMediaAssetUrl(poster) ? undefined : 'use-credentials'}
       />
     </div>
   ) : null

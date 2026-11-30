@@ -93,6 +93,7 @@ import { PlayerLayoutSettingsCard } from '@/components/settings/PlayerLayoutSett
 import { McpConnectionsSettings } from '@/components/settings/McpConnectionsSettings'
 import type { HubViewMode } from '@/lib/hub-view-mode'
 import { clearAllLocalData } from '@/lib/clear-local'
+import { clearOfflineMediaCache } from '@/lib/native-media-cache'
 import { formatApproxBytes } from '@/lib/format-bytes'
 import {
   mapLanguagesToLocale,
@@ -699,6 +700,7 @@ export function SettingsView({
   async function clearCache() {
     setCacheState('clearing')
     try {
+      await clearOfflineMediaCache()
       await clearAllLocalData(queryClient)
       await queryClient.ensureQueryData({
         queryKey: SESSION_QUERY_KEY,

@@ -31,7 +31,7 @@ use symphonia::{
     },
     default::{get_codecs, get_probe},
 };
-use tauri::WebviewWindow;
+use tauri::{Manager, WebviewWindow};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize)]
@@ -651,6 +651,17 @@ async fn download_media(
 ) -> Result<PathBuf, String> {
     if media_id.is_empty() || asset_id.is_empty() || media_id.len() > 128 || asset_id.len() > 128 {
         return Err("Invalid uploaded media identifier".into());
+    }
+    if let Some(cached_path) =
+        super::offline_media::find_cached_media_asset_path(window.app_handle(), asset_id)?
+    {
+        let temporary_path =
+            std::env::temp_dir().join(format!("worshipviewer-audio-{}.media", Uuid::new_v4()));
+        if let Err(error) = fs::copy(cached_path, &temporary_path) {
+            let _ = fs::remove_file(&temporary_path);
+            return Err(error.to_string());
+        }
+        return Ok(temporary_path);
     }
     let mut url = super::app_origin(window)?;
     url.path_segments_mut()

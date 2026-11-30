@@ -1,6 +1,7 @@
 import { PersistQueryClientProvider } from '@tanstack/react-query-persist-client'
+import { isTauri } from '@tauri-apps/api/core'
 import { RouterProvider } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { router } from '@/app-router'
@@ -11,6 +12,7 @@ import {
   hubListsDehydrateOptions,
 } from '@/lib/query-persistence'
 import { queryClient } from '@/lib/query-client'
+import { reconcileOfflineMediaCache } from '@/lib/native-media-cache'
 import { PwaInstallProvider } from '@/pwa/PwaInstallProvider'
 import { PwaUpdateProvider } from '@/pwa/PwaUpdateProvider'
 
@@ -19,6 +21,10 @@ const hubListsPersister = createHubListsQueryPersister()
 export function App() {
   const { t } = useTranslation()
   const [persistReady, setPersistReady] = useState(false)
+
+  useEffect(() => {
+    if (isTauri()) void reconcileOfflineMediaCache().catch(() => {})
+  }, [])
 
   return (
     <PersistQueryClientProvider
