@@ -1,3 +1,4 @@
+mod audio;
 mod presentation;
 
 use std::sync::{Mutex, OnceLock};
@@ -279,8 +280,16 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .manage(presentation::Outputs::default())
+        .manage(audio::AudioManager::default())
         .invoke_handler(tauri::generate_handler![
             start_native_google_login,
+            audio::audio_output_devices,
+            audio::audio_play_uploaded_media,
+            audio::audio_play_timer_media,
+            audio::audio_control,
+            audio::audio_stop,
+            audio::audio_stop_timer,
+            audio::audio_playback_state,
             presentation::presentation_displays,
             presentation::presentation_start,
             presentation::presentation_ready,

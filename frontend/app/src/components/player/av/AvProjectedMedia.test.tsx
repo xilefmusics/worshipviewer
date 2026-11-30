@@ -1,10 +1,13 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { AvProjectedMedia } from '@/components/player/av/AvProjectedMedia'
 import { DEFAULT_AV_PREFERENCES } from '@/lib/player/av-preferences'
 import { buildAvPlaybackIntent } from '@/lib/player/av-projection-playback'
 import { buildAvProjectionCommand } from '@/lib/player/av-projection-protocol'
+
+const { invoke, isTauri } = vi.hoisted(() => ({ invoke: vi.fn(), isTauri: vi.fn() }))
+vi.mock('@tauri-apps/api/core', () => ({ invoke, isTauri }))
 
 const layers = {
   contentLayer: DEFAULT_AV_PREFERENCES.contentLayer,
@@ -31,6 +34,9 @@ function videoCommand(
 
 describe('AvProjectedMedia', () => {
   beforeEach(() => {
+    window.localStorage.clear()
+    invoke.mockReset().mockResolvedValue(undefined)
+    isTauri.mockReturnValue(false)
     Object.defineProperty(HTMLMediaElement.prototype, 'paused', {
       configurable: true,
       get() {
@@ -60,6 +66,42 @@ describe('AvProjectedMedia', () => {
     expect(video.getAttribute('src')).toContain('/api/v1/media/media-2/assets/v1/data')
     expect(HTMLMediaElement.prototype.play).toHaveBeenCalled()
     expect(screen.getByTestId('av-projected-media')).not.toHaveClass('av-projected-media--hidden')
+  })
+
+  it('routes uploaded audio through the native interface and keeps webview audio muted', async () => {
+    isTauri.mockReturnValue(true)
+    window.localStorage.setItem('avAudioOutputDevice', 'coreaudio:scarlett')
+    window.localStorage.setItem('avAudioOutputChannelStart', '2')
+    render(
+      <AvProjectedMedia
+        command={buildAvProjectionCommand({
+          sessionId: 'shared',
+          commandId: 1,
+          ...layers,
+          screenState: 'live',
+          itemTitle: 'Track',
+          nextPreview: null,
+          content: { type: 'audio', mediaId: 'media-3', assetId: 'a1' },
+          playback: buildAvPlaybackIntent({ action: 'play', volume: 0.6 }),
+        })}
+        onAck={vi.fn()}
+      />,
+    )
+    const audio = screen.getByTestId('av-projected-audio') as HTMLAudioElement
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith('audio_play_uploaded_media', {
+      request: {
+        mediaId: 'media-3',
+        assetId: 'a1',
+        deviceId: 'coreaudio:scarlett',
+        channelStart: 2,
+        positionSeconds: 0,
+        volume: 0.6,
+        muted: false,
+        playing: true,
+      },
+    }))
+    expect(audio.volume).toBe(0)
+    expect(audio.muted).toBe(true)
   })
 
   it('I4: hides audio visually while still using the range URL', () => {

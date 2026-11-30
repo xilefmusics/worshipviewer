@@ -1,3 +1,4 @@
+import { invoke, isTauri } from '@tauri-apps/api/core'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -9,6 +10,7 @@ import type { AvForegroundSelectorSettings } from '@/components/player/av/AvFore
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { getNextPageIndex } from '@/lib/list-pagination'
+import { readAvAudioRoute } from '@/lib/player/av-audio-route'
 import { formatAvTimerRemaining } from '@/lib/player/av-timer'
 import type {
   AvBackgroundAsset,
@@ -79,6 +81,12 @@ function parseDurationInput(value: string): number | null {
   return seconds <= 59 ? minutes * 60 + seconds : null
 }
 
+function playbackErrorMessage(error: unknown): string {
+  if (typeof error === 'string') return error
+  if (error instanceof Error) return error.message
+  return String(error)
+}
+
 export function AvTimerPanel({
   title,
   audio,
@@ -111,7 +119,8 @@ export function AvTimerPanel({
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const audioRef = useRef<HTMLAudioElement>(null)
-  const [playbackError, setPlaybackError] = useState(false)
+  const nativeAudio = isTauri()
+  const [playbackError, setPlaybackError] = useState<string | null>(null)
   const mediaQuery = useInfiniteQuery({
     queryKey: mediaListKey('', null),
     initialPageParam: 0,
@@ -146,22 +155,41 @@ export function AvTimerPanel({
     if (!running) {
       player.pause()
       if (endsAtMs == null) player.currentTime = 0
+      if (nativeAudio) void invoke('audio_stop_timer').catch(() => {})
     }
-  }, [audio?.assetId, audio?.mediaId, endsAtMs, running])
+  }, [audio?.assetId, audio?.mediaId, endsAtMs, nativeAudio, running])
 
   useEffect(
     () => () => {
       audioRef.current?.pause()
+      if (nativeAudio) void invoke('audio_stop_timer').catch(() => {})
     },
-    [],
+    [nativeAudio],
   )
 
   function startTimer() {
     const player = audioRef.current
-    setPlaybackError(false)
-    if (player && audio) {
-      player.currentTime = 0
-      void player.play().catch(() => setPlaybackError(true))
+    setPlaybackError(null)
+    if (audio) {
+      if (nativeAudio) {
+        const route = readAvAudioRoute()
+        void invoke('audio_play_timer_media', {
+          request: {
+            mediaId: audio.mediaId,
+            assetId: audio.assetId,
+            deviceId: route.deviceId,
+            channelStart: route.channelStart,
+            positionSeconds: 0,
+            volume: 1,
+            muted: false,
+            playing: true,
+            looped: true,
+          },
+        }).catch((error: unknown) => setPlaybackError(playbackErrorMessage(error)))
+      } else if (player) {
+        player.currentTime = 0
+        void player.play().catch((error: unknown) => setPlaybackError(playbackErrorMessage(error)))
+      }
     }
     onStart()
   }
@@ -186,7 +214,7 @@ export function AvTimerPanel({
                   (resource) => resource.mediaId === event.target.value,
                 )
                 onAudioChange(selected ?? null)
-                setPlaybackError(false)
+                setPlaybackError(null)
               }}
             >
               <option value="">{t('player.av.timerChooseAudio')}</option>
@@ -262,9 +290,10 @@ export function AvTimerPanel({
                 </Button>
               ) : null}
             </div>
-            {playbackError ? (
+            {playbackError !== null ? (
               <p className="text-sm text-[var(--color-destructive)]" role="alert">
                 {t('player.av.timerAudioPlaybackFailed')}
+                {playbackError ? ` ${playbackError}` : ''}
               </p>
             ) : null}
           </div>
@@ -276,6 +305,7 @@ export function AvTimerPanel({
               src={mediaAssetDataUrl(audio.mediaId, audio.assetId)}
               preload="auto"
               loop
+              muted={nativeAudio}
               aria-hidden="true"
             />
           ) : null}
