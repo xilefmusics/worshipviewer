@@ -975,9 +975,7 @@
     },
     "account": {
       "title": "Konto",
-      "description": "Springe zu kontobezogenen Bereichen oder melde dich auf diesem Gerät ab.",
-      "teams": "Teams",
-      "sessions": "Sitzungen",
+      "description": "Melde dich auf diesem Gerät von deinem Konto ab.",
       "logout": "Abmelden"
     }
   },
@@ -1680,19 +1678,38 @@
     "stop": "Beenden"
   },
   "sessions": {
-    "listTitle": "Aktive Sitzungen",
-    "listDescription": "Geräte und Browser, an denen du angemeldet bist. Ziehe eine Sitzung zurück, um dort abzumelden.",
+    "connectedDevicesTitle": "Verbundene Geräte",
+    "connectedDevicesDescription": "Browser und Geräte, auf denen du angemeldet bist. Trenne ein Gerät, um es dort abzumelden.",
+    "browser": "Browser",
+    "operatingSystem": "Betriebssystem",
+    "unknownValue": "Unbekannt",
+    "deviceType": {
+      "desktop": "Computer",
+      "mobile": "Mobilgerät",
+      "tablet": "Tablet",
+      "unknown": "Unbekanntes Gerät"
+    },
+    "openFor": "Sitzung offen: {{duration}}",
+    "duration": {
+      "days_one": "{{count}} Tag",
+      "days_other": "{{count}} Tage",
+      "hours_one": "{{count}} Stunde",
+      "hours_other": "{{count}} Stunden",
+      "minutes_one": "{{count}} Minute",
+      "minutes_other": "{{count}} Minuten"
+    },
     "thisDevice": "Dieses Gerät",
     "currentUnknownHint": "Die aktuelle Sitzung in diesem Browser kann nicht markiert werden: Das Sitzungs-Cookie ist für diese Seite unsichtbar (häufig HttpOnly, aus Sicherheitsgründen). Du bist trotzdem angemeldet.",
     "empty": "Keine weiteren Sitzungen.",
-    "rowMeta": "Start {{start}} · Ende {{end}}",
+    "started": "Gestartet {{when}}",
+    "expires": "Läuft ab {{when}}",
     "lastUsed": "Zuletzt genutzt: {{when}}",
     "lastUsedNever": "Keine Nutzungsdaten",
     "lastUsedUnavailable": "Aktivität konnte nicht geladen werden",
-    "revoke": "Zurückziehen",
-    "revokeTitle": "Diese Sitzung zurückziehen?",
-    "revokeBody": "Auf diesem Gerät wirst du von Worship Viewer abgemeldet.",
-    "revokeConfirm": "Sitzung zurückziehen",
-    "revokeFailed": "Sitzung konnte nicht beendet werden."
+    "disconnect": "Trennen",
+    "disconnectTitle": "Dieses Gerät trennen?",
+    "disconnectBody": "Dieses Gerät wird von Worship Viewer abgemeldet.",
+    "disconnectConfirm": "Trennen",
+    "disconnectFailed": "Dieses Gerät konnte nicht getrennt werden."
   }
 }

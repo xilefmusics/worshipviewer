@@ -4,6 +4,7 @@ pub mod about;
 pub mod accept;
 pub mod auth;
 pub mod client_attribution;
+pub mod client_info;
 pub mod database;
 pub mod demodata;
 pub mod docs;

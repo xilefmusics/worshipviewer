@@ -392,7 +392,6 @@ function HubChrome({
   const isAdmin = pathname === '/admin/metrics'
   const isAdminUsers = pathname === '/admin/users'
   const isAdminArea = pathname === '/admin' || pathname.startsWith('/admin/')
-  const isSessions = pathname === '/sessions'
   const isAbout = pathname === '/about'
   const isInstall = pathname === '/install'
   const adminSearch = locationSearch as Record<string, unknown>
@@ -430,7 +429,6 @@ function HubChrome({
   const { data: headerSong } = useSongDetailQuery(isSongDetail ? songEditorId : '')
   const { data: headerMedia } = useMediaDetailQuery(isMediaDetail ? mediaEditorId : '')
   const hideHubPlus =
-    pathname === '/sessions' ||
     pathname === '/settings' ||
     isAdminArea ||
     pathname === '/about' ||
@@ -448,7 +446,6 @@ function HubChrome({
     !isCollectionDetail &&
     !isSongDetail &&
     !isMediaDetail &&
-    !isSessions &&
     !isAbout &&
     !isInstall
   const reduceMotion = useReducedMotion()
@@ -787,51 +784,6 @@ function HubChrome({
               ariaLabel={t('adminUsers.searchAria')}
               showTeamFilter={false}
             />
-          ) : isSessions ? (
-            <>
-              <Button
-                type="button"
-                size="icon"
-                variant="outline"
-                onClick={() => {
-                  void navigate({ to: '/collections' })
-                }}
-                className={hubDetailBackButtonClass}
-                aria-label={t('settings.back')}
-              >
-                <ChevronLeftIcon className="text-[var(--color-foreground)]" size={20} />
-              </Button>
-              <div
-                ref={searchAnchorRef}
-                className="relative my-[0.36rem] min-w-0 flex-1"
-                onMouseEnter={() => setSearchFieldHovered(true)}
-                onMouseLeave={() => setSearchFieldHovered(false)}
-              >
-                <div
-                  className={cn(paletteOpen && 'pointer-events-none invisible')}
-                  aria-hidden={paletteOpen}
-                >
-                  <SearchIcon
-                    aria-hidden
-                    className="pointer-events-none absolute left-[0.65rem] top-1/2 z-10 -translate-y-1/2 text-[var(--color-muted-foreground)]"
-                    isHovered={searchIconActive}
-                    size={18}
-                  />
-                  <Input
-                    ref={searchInputRef}
-                    type="search"
-                    value={qInput}
-                    onChange={(e) => setQInput(e.target.value)}
-                    onFocus={() => setSearchFocused(true)}
-                    onBlur={() => setSearchFocused(false)}
-                    placeholder={t('hub.searchPlaceholder')}
-                    aria-label={t('hub.searchAria')}
-                    tabIndex={paletteOpen ? -1 : 0}
-                    className={HUB_SEARCH_INPUT_CLASS}
-                  />
-                </div>
-              </div>
-            </>
           ) : isAbout || isInstall ? (
             <>
               <Button

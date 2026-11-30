@@ -1,5 +1,5 @@
 use actix_web::{
-    HttpResponse,
+    HttpRequest, HttpResponse,
     cookie::{Cookie, SameSite},
     post,
     web::{self, Data},
@@ -84,6 +84,7 @@ pub(crate) async fn otp_request(
 #[instrument(level = "debug", err, skip_all, fields(provider = "otp"))]
 #[post("/otp/verify")]
 pub(crate) async fn otp_verify(
+    req: HttpRequest,
     db: Data<Database>,
     user_svc: Data<UserServiceHandle>,
     session_svc: Data<SessionServiceHandle>,
@@ -150,10 +151,15 @@ pub(crate) async fn otp_verify(
     };
 
     let session = match session_svc
-        .create_session(Session::new(
-            user.clone(),
-            cookie_cfg.session_ttl_seconds as i64,
-        ))
+        .create_session(
+            Session::new(user.clone(), cookie_cfg.session_ttl_seconds as i64).with_client_info(
+                crate::client_info::from_user_agent(
+                    req.headers()
+                        .get(actix_web::http::header::USER_AGENT)
+                        .and_then(|value| value.to_str().ok()),
+                ),
+            ),
+        )
         .await
     {
         Ok(s) => s,

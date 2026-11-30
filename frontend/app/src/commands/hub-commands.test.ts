@@ -7,6 +7,14 @@ describe('hub navigation commands', () => {
     expect(hubInstallCommand.to).toBe('/install')
   })
 
+  it('routes session management to the Connections settings tab', () => {
+    expect(hubNavigateCommands.find((command) => command.id === 'sessions')).toMatchObject({
+      labelKey: 'sessions.connectedDevicesTitle',
+      to: '/settings',
+      settingsTab: 'connections',
+    })
+  })
+
   it('keeps Teams and Rooms as unique searchable destinations', () => {
     const relevant = hubNavigateCommands.filter((command) =>
       command.id === 'teams' || command.id === 'rooms',

@@ -4,6 +4,7 @@
 
 - **BLC-SESS-001:** A **session** IS ALWAYS bound to exactly one **user**.
 - **BLC-SESS-002:** Session identifiers ARE opaque; a valid session token (or session cookie) lets the client act as that user on **`/api/v1`** within that user’s normal permissions.
+- **BLC-SESS-011:** Session responses MAY include best-effort parsed browser, operating-system, and device-type information captured from the sign-in request. Raw User-Agent values MUST NOT be stored. Existing sessions and sessions created without a browser sign-in request MAY have no client information.
 
 ## When / then
 

@@ -975,9 +975,7 @@
     },
     "account": {
       "title": "Account",
-      "description": "Jump to account-related areas or sign out on this device.",
-      "teams": "Teams",
-      "sessions": "Sessions",
+      "description": "Sign out of your account on this device.",
       "logout": "Log out"
     }
   },
@@ -1680,19 +1678,38 @@
     "stop": "Stop impersonating"
   },
   "sessions": {
-    "listTitle": "Active sessions",
-    "listDescription": "Devices and browsers where you are signed in. Revoke a session to sign out there.",
+    "connectedDevicesTitle": "Connected devices",
+    "connectedDevicesDescription": "Browsers and devices signed in to your account. Disconnect a device to sign out there.",
+    "browser": "Browser",
+    "operatingSystem": "Operating system",
+    "unknownValue": "Unknown",
+    "deviceType": {
+      "desktop": "Desktop",
+      "mobile": "Mobile device",
+      "tablet": "Tablet",
+      "unknown": "Unknown device"
+    },
+    "openFor": "Signed in for {{duration}}",
+    "duration": {
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "hours_one": "{{count}} hour",
+      "hours_other": "{{count}} hours",
+      "minutes_one": "{{count}} minute",
+      "minutes_other": "{{count}} minutes"
+    },
     "thisDevice": "This device",
     "currentUnknownHint": "The current browser can’t be highlighted: the session cookie is not visible to this page (often HttpOnly for security). Your sign-in is still valid.",
     "empty": "No other sessions listed.",
-    "rowMeta": "Started {{start}} · Expires {{end}}",
+    "started": "Started {{when}}",
+    "expires": "Expires {{when}}",
     "lastUsed": "Last used: {{when}}",
     "lastUsedNever": "No recorded activity",
     "lastUsedUnavailable": "Could not load activity",
-    "revoke": "Revoke",
-    "revokeTitle": "Revoke this session?",
-    "revokeBody": "That device will be signed out of Worship Viewer.",
-    "revokeConfirm": "Revoke session",
-    "revokeFailed": "Could not revoke session."
+    "disconnect": "Disconnect",
+    "disconnectTitle": "Disconnect this device?",
+    "disconnectBody": "This device will be signed out of Worship Viewer.",
+    "disconnectConfirm": "Disconnect",
+    "disconnectFailed": "Could not disconnect this device."
   }
 }

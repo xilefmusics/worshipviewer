@@ -91,6 +91,7 @@ import {
 } from '@/lib/toc-multilingual-preference'
 import { PlayerLayoutSettingsCard } from '@/components/settings/PlayerLayoutSettingsCard'
 import { McpConnectionsSettings } from '@/components/settings/McpConnectionsSettings'
+import { ConnectedDevicesSettings } from '@/components/sessions/SessionsListView'
 import type { HubViewMode } from '@/lib/hub-view-mode'
 import { clearAllLocalData } from '@/lib/clear-local'
 import { clearOfflineMediaCache } from '@/lib/native-media-cache'
@@ -886,9 +887,6 @@ export function SettingsView({
               <CardDescription>{t('settings.account.description')}</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-wrap gap-2 p-4 pt-0">
-              <Button type="button" variant="outline" onClick={() => void navigate({ to: '/sessions' })}>
-                {t('settings.account.sessions')}
-              </Button>
               <Button
                 type="button"
                 variant="destructive"
@@ -1222,6 +1220,7 @@ export function SettingsView({
           className="flex flex-col gap-4"
         >
           <McpConnectionsSettings />
+          <ConnectedDevicesSettings />
         </div>
       ) : null}
     </div>

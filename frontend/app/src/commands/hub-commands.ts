@@ -4,7 +4,6 @@ export type HubNavigateTarget =
   | '/setlists'
   | '/rooms'
   | '/teams'
-  | '/sessions'
   | '/settings'
   | '/install'
 
@@ -14,6 +13,7 @@ export type HubNavigateCommand = {
   labelKey: string
   keywords: string[]
   to: HubNavigateTarget
+  settingsTab?: 'connections'
 }
 
 export type HubActionCommand = {
@@ -71,9 +71,10 @@ export const hubNavigateCommands: HubNavigateCommand[] = [
   {
     id: 'sessions',
     value: 'nav-sessions',
-    labelKey: 'settings.account.sessions',
-    keywords: ['sessions'],
-    to: '/sessions',
+    labelKey: 'sessions.connectedDevicesTitle',
+    keywords: ['sessions', 'devices', 'connections'],
+    to: '/settings',
+    settingsTab: 'connections',
   },
 ]
 

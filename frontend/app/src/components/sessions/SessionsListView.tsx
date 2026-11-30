@@ -16,25 +16,24 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { useHubScrollContainerRef } from '@/context/HubScrollContainerContext'
 import { useCurrentSessionCredential } from '@/hooks/useCurrentSessionCredential'
-import { useHubSearch } from '@/hooks/useHubSearch'
 import { useOnline } from '@/hooks/use-online'
 import { useSessionsList } from '@/hooks/useSessionsList'
 import { useSessionsMetrics } from '@/hooks/useSessionsMetrics'
 import { observeElementIntersection } from '@/lib/browser-apis'
 import { readSsoSessionIdFromDocumentCookie } from '@/lib/sso-session-cookie'
 import { sessionMetricsKey, sessionsListRootKey } from '@/lib/teams-sessions-keys'
-import { cn } from '@/lib/utils'
 
-export function SessionsListView() {
+export function ConnectedDevicesSettings() {
   const { t } = useTranslation()
   const online = useOnline()
-  const { debouncedQ, setQInput } = useHubSearch()
   const queryClient = useQueryClient()
   const reduceMotion = useReducedMotion()
   const scrollRef = useHubScrollContainerRef()
   const sentinelRef = useRef<HTMLDivElement>(null)
+  const [now, setNow] = useState(() => Date.now())
 
   const {
     data,
@@ -75,7 +74,7 @@ export function SessionsListView() {
         params: { path: { id } },
       })
       if (!response.ok && response.status !== 204) {
-        throw new Error(problemMessageFromBody(error, t('sessions.revokeFailed')))
+        throw new Error(problemMessageFromBody(error, t('sessions.disconnectFailed')))
       }
     },
     onSuccess: (_data, revokedId) => {
@@ -84,6 +83,11 @@ export function SessionsListView() {
       setRevokeTarget(null)
     },
   })
+
+  useEffect(() => {
+    const interval = globalThis.setInterval(() => setNow(Date.now()), 60_000)
+    return () => globalThis.clearInterval(interval)
+  }, [])
 
   useEffect(() => {
     const root = scrollRef.current
@@ -104,13 +108,25 @@ export function SessionsListView() {
   const errorText =
     error instanceof Error && error.message.trim() ? error.message : t('hub.error.body')
 
+  function sessionDuration(createdAt: string): string {
+    const elapsedMinutes = Math.max(1, Math.floor((now - Date.parse(createdAt)) / 60_000))
+    if (elapsedMinutes >= 24 * 60) {
+      return t('sessions.duration.days', { count: Math.floor(elapsedMinutes / (24 * 60)) })
+    }
+    if (elapsedMinutes >= 60) {
+      return t('sessions.duration.hours', { count: Math.floor(elapsedMinutes / 60) })
+    }
+    return t('sessions.duration.minutes', { count: elapsedMinutes })
+  }
+
   return (
     <>
-      <div className="flex w-full min-w-0 flex-col">
-        <h1 className="mb-1 text-lg font-semibold text-[var(--color-foreground)]">
-          {t('sessions.listTitle')}
-        </h1>
-        <p className="mb-3 text-sm text-[var(--color-muted-foreground)]">{t('sessions.listDescription')}</p>
+      <Card>
+        <CardHeader className="p-4 pb-3">
+          <CardTitle className="text-base">{t('sessions.connectedDevicesTitle')}</CardTitle>
+          <CardDescription>{t('sessions.connectedDevicesDescription')}</CardDescription>
+        </CardHeader>
+        <CardContent className="p-4 pt-0">
         {!error && !showSkeleton && showCurrentUnknownHint ? (
           <p className="mb-3 rounded-md border border-[var(--color-border)] bg-[var(--color-muted)]/35 px-3 py-2 text-xs text-[var(--color-muted-foreground)]">
             {t('sessions.currentUnknownHint')}
@@ -119,7 +135,7 @@ export function SessionsListView() {
 
         {error ? (
           <motion.div
-            className="flex flex-col items-center gap-3 py-12 text-center"
+            className="flex flex-col items-center gap-3 py-8 text-center"
             initial={reduceMotion ? false : { opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             transition={reduceMotion ? { duration: 0 } : { duration: 0.22, ease: [0.25, 0.1, 0.25, 1] }}
@@ -141,19 +157,12 @@ export function SessionsListView() {
 
         {!error && !showSkeleton && items.length === 0 ? (
           <motion.div
-            className="flex flex-col items-center gap-3 py-16 text-center"
+            className="flex flex-col items-center gap-3 py-8 text-center"
             initial={reduceMotion ? false : { opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={reduceMotion ? { duration: 0 } : { duration: 0.24, ease: [0.25, 0.1, 0.25, 1] }}
           >
-            {debouncedQ.trim() ? (
-              <>
-                <p className="text-sm text-[var(--color-muted-foreground)]">{t('hub.empty.noResults')}</p>
-                <Button type="button" variant="outline" size="sm" onClick={() => setQInput('')}>
-                  {t('hub.empty.clearSearch')}
-                </Button>
-              </>
-            ) : !online ? (
+            {!online ? (
               <p className="text-sm text-[var(--color-muted-foreground)]">{t('hub.empty.offlineNone')}</p>
             ) : (
               <p className="text-sm text-[var(--color-muted-foreground)]">{t('sessions.empty')}</p>
@@ -162,33 +171,43 @@ export function SessionsListView() {
         ) : null}
 
         {!error && !showSkeleton && items.length > 0 ? (
-          <ul className="flex flex-col gap-0 pb-4">
+          <ul className="flex flex-col divide-y divide-[var(--color-border)]">
             {items.map((s) => {
               const isThisDevice =
                 resolvedCurrentSessionId !== null && s.id === resolvedCurrentSessionId
               const metricSlot = metricsBySessionId[s.id]
+              const deviceType = s.client_info?.device_type
+              const deviceTitle = deviceType
+                ? t(`sessions.deviceType.${deviceType}`)
+                : t('sessions.deviceType.unknown')
               return (
               <li
                 key={s.id}
-                className={cn(
-                  'flex flex-col gap-2 border-b border-[var(--color-border)] py-3 sm:flex-row sm:items-center sm:justify-between',
-                  isThisDevice && 'rounded-lg border border-[var(--color-primary)]/40 bg-[var(--color-primary)]/6 -mx-1 px-1',
-                )}
+                className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="font-mono text-xs text-[var(--color-muted-foreground)]">{s.id}</p>
+                    <p className="text-sm font-medium text-[var(--color-foreground)]">{deviceTitle}</p>
                     {isThisDevice ? (
                       <span className="inline-flex items-center rounded-full bg-[var(--color-primary)] px-2 py-0.5 text-[0.65rem] font-semibold uppercase tracking-wide text-[var(--color-primary-foreground)]">
                         {t('sessions.thisDevice')}
                       </span>
                     ) : null}
                   </div>
-                  <p className="text-sm text-[var(--color-foreground)]">
-                    {t('sessions.rowMeta', {
-                      start: new Date(s.created_at).toLocaleString(),
-                      end: new Date(s.expires_at).toLocaleString(),
-                    })}
+                  <p className="text-xs text-[var(--color-muted-foreground)]">
+                    {t('sessions.browser')}: {s.client_info?.browser || t('sessions.unknownValue')}
+                  </p>
+                  <p className="text-xs text-[var(--color-muted-foreground)]">
+                    {t('sessions.operatingSystem')}: {s.client_info?.operating_system || t('sessions.unknownValue')}
+                  </p>
+                  <p className="text-xs text-[var(--color-muted-foreground)]">
+                    {t('sessions.openFor', { duration: sessionDuration(s.created_at) })}
+                  </p>
+                  <p className="text-xs text-[var(--color-muted-foreground)]">
+                    {t('sessions.started', { when: new Date(s.created_at).toLocaleString() })}
+                  </p>
+                  <p className="text-xs text-[var(--color-muted-foreground)]">
+                    {t('sessions.expires', { when: new Date(s.expires_at).toLocaleString() })}
                   </p>
                   <p className="text-xs text-[var(--color-muted-foreground)]">
                     {metricSlot?.isPending ? (
@@ -208,12 +227,12 @@ export function SessionsListView() {
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="shrink-0 self-start sm:self-center"
+                  className="shrink-0"
                   disabled={!online}
                   title={!online ? t('hub.createOfflineHint') : undefined}
                   onClick={() => setRevokeTarget(s)}
                 >
-                  {t('sessions.revoke')}
+                  {t('sessions.disconnect')}
                 </Button>
               </li>
             )})}
@@ -222,7 +241,7 @@ export function SessionsListView() {
 
         <div ref={sentinelRef} className="h-1 w-full" aria-hidden />
         {hasNextPage && !isFetchingNextPage && items.length > 0 ? (
-          <div className="flex justify-center pb-4">
+          <div className="flex justify-center pt-3">
             <Button
               type="button"
               variant="outline"
@@ -236,11 +255,12 @@ export function SessionsListView() {
           </div>
         ) : null}
         {isFetchingNextPage ? (
-          <p className="pb-4 text-center text-xs text-[var(--color-muted-foreground)]">
+          <p className="pt-3 text-center text-xs text-[var(--color-muted-foreground)]">
             {t('common.load')}
           </p>
         ) : null}
-      </div>
+        </CardContent>
+      </Card>
 
       <AlertDialog
         open={revokeTarget !== null}
@@ -250,8 +270,8 @@ export function SessionsListView() {
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t('sessions.revokeTitle')}</AlertDialogTitle>
-            <AlertDialogDescription>{t('sessions.revokeBody')}</AlertDialogDescription>
+            <AlertDialogTitle>{t('sessions.disconnectTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('sessions.disconnectBody')}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('hub.delete.cancel')}</AlertDialogCancel>
@@ -266,7 +286,7 @@ export function SessionsListView() {
                 void deleteSession.mutateAsync(revokeTarget.id)
               }}
             >
-              {deleteSession.isPending ? t('common.load') : t('sessions.revokeConfirm')}
+              {deleteSession.isPending ? t('common.load') : t('sessions.disconnectConfirm')}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
