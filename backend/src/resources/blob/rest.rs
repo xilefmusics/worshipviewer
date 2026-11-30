@@ -299,6 +299,9 @@ async fn delete_blob(
     id: PathParam<String>,
 ) -> Result<HttpResponse, AppError> {
     let id = id.into_inner();
+    if id.contains("..") || id.contains('/') || id.contains('\\') {
+        return Err(AppError::invalid_request("invalid blob id"));
+    }
     let blob = svc.get_blob_for_user(&ctx, &id).await?;
     let etag = weak_etag_json(&blob).map_err(|e| AppError::internal_from_err("blob.rest", e))?;
     check_if_match(&req, &etag)?;

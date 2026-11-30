@@ -795,6 +795,20 @@ mod http_contract {
         assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
     }
 
+    /// BLC-HTTP-001: traversal-shaped blob IDs are rejected before delete lookup.
+    #[actix_web::test]
+    async fn blc_http_001_blob_delete_rejects_traversal_id() {
+        let db = test_db().await.unwrap();
+        let token = authed_token(&db, "http-contract-blob-delete@test.local").await;
+        let app = test::init_service(build_app(db.clone())).await;
+        let req = test::TestRequest::delete()
+            .uri("/api/v1/blobs/blob..unsafe")
+            .insert_header(("Authorization", format!("Bearer {token}")))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    }
+
     /// Table prefix form (`table:id`) is rejected with 400 at the HTTP edge.
     #[actix_web::test]
     async fn blc_http_001_table_prefix_form_returns_400() {
