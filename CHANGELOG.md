@@ -5,6 +5,7 @@ All notable changes to Worship Viewer are documented here. The format follows [K
 ## [Unreleased]
 
 - Add desktop presentation controls for external displays and shareable windows, including OS-managed wireless extended displays.
+- Use rounded corners for the native desktop app icon.
 
 ### Added
 
