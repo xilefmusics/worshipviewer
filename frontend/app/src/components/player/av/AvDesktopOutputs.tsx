@@ -20,14 +20,8 @@ export function AvDesktopOutputs({ sessionId, summary, autoOpen = false }: { ses
 
   useEffect(() => {
     mounted.current = true
-    return () => {
-      mounted.current = false
-      void invoke<Output[]>('presentation_outputs').then((outputs) => Promise.all(
-        outputs.filter((output) => output.session === sessionId)
-          .map((output) => invoke('presentation_stop', { id: output.id })),
-      )).catch(() => { /* The desktop bridge may already be shutting down. */ })
-    }
-  }, [sessionId])
+    return () => { mounted.current = false }
+  }, [])
 
   useEffect(() => {
     // Reconcile disconnected and reconnected displays while the controller is open.
@@ -54,8 +48,7 @@ export function AvDesktopOutputs({ sessionId, summary, autoOpen = false }: { ses
         if (cancelled || outputs.some((output) => output.session === sessionId)) return
         const displays = await invoke<AvDisplay[]>('presentation_displays')
         if (cancelled) return
-        const output = await startOutput(displays, sessionId)
-        if (cancelled && output) await invoke('presentation_stop', { id: output.id })
+        await startOutput(displays, sessionId)
         if (!cancelled) setActive(true)
       } catch (cause) {
         if (!cancelled) toast.error(`${t('player.av.desktopUnavailable')}: ${String(cause)}`)
@@ -80,8 +73,7 @@ export function AvDesktopOutputs({ sessionId, summary, autoOpen = false }: { ses
       }
       const displays = await invoke<AvDisplay[]>('presentation_displays')
       if (!mounted.current) return
-      const output = await startOutput(displays, sessionId)
-      if (!mounted.current && output) await invoke('presentation_stop', { id: output.id })
+      await startOutput(displays, sessionId)
       if (mounted.current) setActive(true)
     } catch (cause) {
       toast.error(`${t('player.av.desktopUnavailable')}: ${String(cause)}`)

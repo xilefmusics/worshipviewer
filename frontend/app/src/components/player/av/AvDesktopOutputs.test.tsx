@@ -84,18 +84,19 @@ describe('desktop presentation outputs', () => {
     expect(invoke).not.toHaveBeenCalledWith('presentation_start', expect.anything())
   })
 
-  it('closes the player session outputs when leaving', async () => {
+  it('keeps the player session outputs open when leaving', async () => {
     invoke.mockImplementation(async (command: string) => command === 'presentation_outputs'
       ? [{ id: 'output-1', session: 'shared' }, { id: 'other', session: 'other' }]
       : undefined)
     const view = render(<AvDesktopOutputs sessionId="shared" summary="none" />)
     await screen.findByRole('button', { name: /player.av.stopOutput/ })
     view.unmount()
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith('presentation_stop', { id: 'output-1' }))
+    await Promise.resolve()
+    expect(invoke).not.toHaveBeenCalledWith('presentation_stop', { id: 'output-1' })
     expect(invoke).not.toHaveBeenCalledWith('presentation_stop', { id: 'other' })
   })
 
-  it('closes an output that finishes opening after the player is left', async () => {
+  it('keeps an output that finishes opening after the player is left', async () => {
     let finishStart!: (output: { id: string; session: string }) => void
     invoke.mockImplementation((command: string) => {
       if (command === 'presentation_outputs') return Promise.resolve([])
@@ -107,7 +108,9 @@ describe('desktop presentation outputs', () => {
     await waitFor(() => expect(invoke).toHaveBeenCalledWith('presentation_start', expect.anything()))
     view.unmount()
     finishStart({ id: 'late-output', session: 'shared' })
-    await waitFor(() => expect(invoke).toHaveBeenCalledWith('presentation_stop', { id: 'late-output' }))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(invoke).not.toHaveBeenCalledWith('presentation_stop', { id: 'late-output' })
   })
 
   it('stops an existing output on the next click and opens again after it is closed', async () => {

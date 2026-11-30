@@ -1,16 +1,14 @@
-import { invoke, isTauri } from '@tauri-apps/api/core'
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { fetchMediaPage, mediaListKey, type Media } from '@/api/media'
-import { mediaAssetDataUrl } from '@/api/media-upload'
+import type { AvTimerAudio } from '@/lib/player/av-session-state'
 import { AvBackgroundSelector } from '@/components/player/av/AvBackgroundSelector'
 import type { AvForegroundSelectorSettings } from '@/components/player/av/AvForegroundSelector'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { getNextPageIndex } from '@/lib/list-pagination'
-import { readAvAudioRoute } from '@/lib/player/av-audio-route'
 import { formatAvTimerRemaining } from '@/lib/player/av-timer'
 import type {
   AvBackgroundAsset,
@@ -22,18 +20,14 @@ import type {
 
 import './player-av.css'
 
-export type AvTimerAudio = {
-  mediaId: string
-  assetId: string
-  title: string
-}
-
 type AvTimerPanelProps = {
   title: string
   audio: AvTimerAudio | null
   durationSeconds: number
   endsAtMs: number | null
   now: number
+  playbackError: boolean
+  audioPlaying: boolean
   backgroundLayer: AvBackgroundLayer
   contentLayer: AvContentLayer
   foregroundSettings: AvForegroundSelectorSettings
@@ -46,6 +40,7 @@ type AvTimerPanelProps = {
   onAudioChange: (audio: AvTimerAudio | null) => void
   onDurationChange: (durationSeconds: number) => void
   onStart: () => void
+  onResumeAudio: () => void
   onStop: () => void
   onDelete: () => void
   onSelectBackgroundPreset: (preset: AvBackgroundPreset) => void
@@ -81,18 +76,14 @@ function parseDurationInput(value: string): number | null {
   return seconds <= 59 ? minutes * 60 + seconds : null
 }
 
-function playbackErrorMessage(error: unknown): string {
-  if (typeof error === 'string') return error
-  if (error instanceof Error) return error.message
-  return String(error)
-}
-
 export function AvTimerPanel({
   title,
   audio,
   durationSeconds,
   endsAtMs,
   now,
+  playbackError,
+  audioPlaying,
   backgroundLayer,
   contentLayer,
   foregroundSettings,
@@ -105,6 +96,7 @@ export function AvTimerPanel({
   onAudioChange,
   onDurationChange,
   onStart,
+  onResumeAudio,
   onStop,
   onDelete,
   onSelectBackgroundPreset,
@@ -118,9 +110,6 @@ export function AvTimerPanel({
 }: AvTimerPanelProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
-  const audioRef = useRef<HTMLAudioElement>(null)
-  const nativeAudio = isTauri()
-  const [playbackError, setPlaybackError] = useState<string | null>(null)
   const mediaQuery = useInfiniteQuery({
     queryKey: mediaListKey('', null),
     initialPageParam: 0,
@@ -149,48 +138,7 @@ export function AvTimerPanel({
     : formatDurationInput(durationSeconds)
   const durationInputSeconds = parseDurationInput(durationInput)
 
-  useEffect(() => {
-    const player = audioRef.current
-    if (!player) return
-    if (!running) {
-      player.pause()
-      if (endsAtMs == null) player.currentTime = 0
-      if (nativeAudio) void invoke('audio_stop_timer').catch(() => {})
-    }
-  }, [audio?.assetId, audio?.mediaId, endsAtMs, nativeAudio, running])
-
-  useEffect(
-    () => () => {
-      audioRef.current?.pause()
-      if (nativeAudio) void invoke('audio_stop_timer').catch(() => {})
-    },
-    [nativeAudio],
-  )
-
   function startTimer() {
-    const player = audioRef.current
-    setPlaybackError(null)
-    if (audio) {
-      if (nativeAudio) {
-        const route = readAvAudioRoute()
-        void invoke('audio_play_timer_media', {
-          request: {
-            mediaId: audio.mediaId,
-            assetId: audio.assetId,
-            deviceId: route.deviceId,
-            channelStart: route.channelStart,
-            positionSeconds: 0,
-            volume: 1,
-            muted: false,
-            playing: true,
-            looped: true,
-          },
-        }).catch((error: unknown) => setPlaybackError(playbackErrorMessage(error)))
-      } else if (player) {
-        player.currentTime = 0
-        void player.play().catch((error: unknown) => setPlaybackError(playbackErrorMessage(error)))
-      }
-    }
     onStart()
   }
 
@@ -214,7 +162,6 @@ export function AvTimerPanel({
                   (resource) => resource.mediaId === event.target.value,
                 )
                 onAudioChange(selected ?? null)
-                setPlaybackError(null)
               }}
             >
               <option value="">{t('player.av.timerChooseAudio')}</option>
@@ -274,6 +221,11 @@ export function AvTimerPanel({
             />
 
             <div className="av-timer-panel__actions">
+              {running && audio && !audioPlaying ? (
+                <Button type="button" variant="outline" onClick={onResumeAudio}>
+                  {t('player.av.timerResumeAudio')}
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 onClick={startTimer}
@@ -290,25 +242,13 @@ export function AvTimerPanel({
                 </Button>
               ) : null}
             </div>
-            {playbackError !== null ? (
+            {playbackError ? (
               <p className="text-sm text-[var(--color-destructive)]" role="alert">
                 {t('player.av.timerAudioPlaybackFailed')}
-                {playbackError ? ` ${playbackError}` : ''}
               </p>
             ) : null}
           </div>
 
-          {audio ? (
-            <audio
-              ref={audioRef}
-              className="sr-only"
-              src={mediaAssetDataUrl(audio.mediaId, audio.assetId)}
-              preload="auto"
-              loop
-              muted={nativeAudio}
-              aria-hidden="true"
-            />
-          ) : null}
         </section>
       </div>
       <AvBackgroundSelector

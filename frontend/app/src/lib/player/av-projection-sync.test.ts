@@ -9,9 +9,12 @@ import {
   createAvProjectionSessionId,
   createAvProjectionSync,
   getAvProjectionSessionId,
+  hasRecentAvOutput,
   newAvOutputWindowName,
+  removeAvOutputPresence,
   readAvProjectionSnapshot,
   readOrCreateAvOutputId,
+  writeAvOutputPresence,
   writeAvProjectionSnapshot,
 } from '@/lib/player/av-projection-sync'
 
@@ -54,6 +57,19 @@ describe('av-projection-sync', () => {
     const command = lyricsCommand(1, 'Hello')
     writeAvProjectionSnapshot('session-1', command, storage)
     expect(readAvProjectionSnapshot('session-1', storage)).toEqual(command)
+  })
+
+  it('tracks live output presence and expires stale windows', () => {
+    const storage = memoryStorage()
+    writeAvOutputPresence('session-1', 'output-1', 1_000, storage)
+    writeAvOutputPresence('session-1', 'output-2', 1_500, storage)
+
+    expect(hasRecentAvOutput('session-1', 2_000, storage)).toBe(true)
+    removeAvOutputPresence('session-1', 'output-1', storage)
+    expect(hasRecentAvOutput('session-1', 2_000, storage)).toBe(true)
+    expect(hasRecentAvOutput('session-1', 5_001, storage)).toBe(false)
+    removeAvOutputPresence('session-1', 'output-2', storage)
+    expect(hasRecentAvOutput('session-1', 2_000, storage)).toBe(false)
   })
 
   it('adapts legacy lyric snapshots into commands', () => {

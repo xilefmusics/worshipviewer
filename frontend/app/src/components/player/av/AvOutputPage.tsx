@@ -20,7 +20,9 @@ import {
 } from '@/lib/player/av-projection-reducer'
 import {
   createAvProjectionChannel,
+  removeAvOutputPresence,
   readOrCreateAvOutputId,
+  writeAvOutputPresence,
 } from '@/lib/player/av-projection-sync'
 
 import './player-av.css'
@@ -68,6 +70,7 @@ export function AvOutputPage({
     sendRef.current = (ack) => {
       if (ack) channel.send(ack)
     }
+    writeAvOutputPresence(sessionId, outputId)
     channel.send({ type: 'hello', sessionId, outputId, ready: true })
     const latest = channel.readLatestCommand()
     if (latest) {
@@ -82,10 +85,12 @@ export function AvOutputPage({
       }
     }
     const heartbeat = window.setInterval(() => {
+      writeAvOutputPresence(sessionId, outputId)
       channel.send({ type: 'heartbeat', sessionId, outputId, ready: true })
     }, AV_OUTPUT_HEARTBEAT_MS)
     return () => {
       window.clearInterval(heartbeat)
+      removeAvOutputPresence(sessionId, outputId)
       channel.send({ type: 'goodbye', sessionId, outputId, ready: false })
       channel.close()
       sendRef.current = null

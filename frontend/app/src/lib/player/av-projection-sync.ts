@@ -1,4 +1,5 @@
 import { getLocalStorage, safeGetItem, safeSetItem } from '@/lib/browser-storage'
+import { AV_OUTPUT_MISSING_AFTER_MS } from '@/lib/player/av-projection-reducer'
 import {
   parseAvProjectionCommandSnapshot,
   parseAvProjectionMessage,
@@ -8,6 +9,7 @@ import {
 
 export const AV_PROJECTION_STORAGE_PREFIX = 'wvAvProjection:'
 export const AV_OUTPUT_ID_STORAGE_KEY = 'wvAvOutputId'
+export const AV_OUTPUT_PRESENCE_STORAGE_PREFIX = 'wvAvOutputPresence:'
 
 /** Single projection channel per browser profile — all AV players share one output. */
 export const AV_PROJECTION_SHARED_SESSION_ID = 'shared'
@@ -20,6 +22,58 @@ function storageKey(sessionId: string): string {
 
 function channelName(sessionId: string): string {
   return `wv-av-${sessionId}`
+}
+
+function outputPresenceStorageKey(sessionId: string): string {
+  return `${AV_OUTPUT_PRESENCE_STORAGE_PREFIX}${sessionId}`
+}
+
+function readOutputPresence(sessionId: string, storage: Pick<Storage, 'getItem'> | null): Record<string, number> {
+  try {
+    const raw = safeGetItem(outputPresenceStorageKey(sessionId), storage)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, number] =>
+      typeof entry[1] === 'number' && Number.isFinite(entry[1]),
+    ))
+  } catch {
+    return {}
+  }
+}
+
+export function writeAvOutputPresence(
+  sessionId: string,
+  outputId: string,
+  now = Date.now(),
+  storage: Pick<Storage, 'getItem' | 'setItem'> | null = getLocalStorage(),
+): void {
+  const presence = readOutputPresence(sessionId, storage)
+  for (const [id, lastSeenAt] of Object.entries(presence)) {
+    if (now - lastSeenAt > AV_OUTPUT_MISSING_AFTER_MS) delete presence[id]
+  }
+  presence[outputId] = now
+  safeSetItem(outputPresenceStorageKey(sessionId), JSON.stringify(presence), storage)
+}
+
+export function removeAvOutputPresence(
+  sessionId: string,
+  outputId: string,
+  storage: Pick<Storage, 'getItem' | 'setItem'> | null = getLocalStorage(),
+): void {
+  const presence = readOutputPresence(sessionId, storage)
+  delete presence[outputId]
+  safeSetItem(outputPresenceStorageKey(sessionId), JSON.stringify(presence), storage)
+}
+
+export function hasRecentAvOutput(
+  sessionId: string,
+  now = Date.now(),
+  storage: Pick<Storage, 'getItem'> | null = getLocalStorage(),
+): boolean {
+  return Object.values(readOutputPresence(sessionId, storage)).some((lastSeenAt) =>
+    lastSeenAt <= now + AV_OUTPUT_MISSING_AFTER_MS && now - lastSeenAt <= AV_OUTPUT_MISSING_AFTER_MS,
+  )
 }
 
 export type AvProjectionChannel = {
