@@ -55,6 +55,7 @@ All notable changes to Worship Viewer are documented here. The format follows [K
 
 ### Fixed
 
+- New AV controllers open on the configured background without restoring prior projected content or playback.
 - Retry shared AV background changes after a Room connection reconnects.
 - Translated player chord sheets no longer show unmatched primary-language text or a generated hyphen before the first translated chord (chordlib 0.18.2).
 - Room settings back navigation now returns to the same room and display mode.

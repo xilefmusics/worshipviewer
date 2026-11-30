@@ -5,11 +5,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { components } from '@/api/schema'
 import { PlayerAv } from '@/components/player/av/PlayerAv'
+import { buildAvProjectionCommand } from '@/lib/player/av-projection-protocol'
 
 const navigate = vi.fn()
 const broadcast = vi.fn()
 const closeSync = vi.fn()
 const writeSessionState = vi.fn()
+const writeProjectionSnapshot = vi.fn()
 const writePreferences = vi.fn()
 const setIndexSearchSync = vi.fn()
 const readSessionState = vi.fn()
@@ -19,6 +21,7 @@ const writeViewState = vi.fn()
 
 let viewState = { transposeByItem: {}, languageByItem: { 0: 1 } }
 let projectionListener: ((message: unknown) => void) | null = null
+let projectionSnapshot: unknown = null
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => (
@@ -68,6 +71,11 @@ vi.mock('@/lib/player/av-projection-sync', () => ({
   }),
   getAvProjectionSessionId: () => 'shared',
   newAvOutputWindowName: () => 'wv-av-output-test',
+  readAvProjectionSnapshot: () => projectionSnapshot,
+  writeAvProjectionSnapshot: (...args: unknown[]) => {
+    writeProjectionSnapshot(...args)
+    projectionSnapshot = args[1]
+  },
 }))
 
 vi.mock('@/lib/player/av-preferences', () => ({
@@ -169,6 +177,7 @@ vi.mock('@/components/player/av/AvSlideView', () => ({
     contentLayer,
     geometryOverlay,
     geometryOverlayOpacity,
+    screenState,
   }: {
     contentText?: string
     contentLines?: Array<{ primary: string; secondary?: string }>
@@ -177,6 +186,7 @@ vi.mock('@/components/player/av/AvSlideView', () => ({
     contentLayer?: { fontSize: number }
     geometryOverlay?: string
     geometryOverlayOpacity?: number
+    screenState?: string
   }) => (
     <div
       data-testid="preview-text"
@@ -184,7 +194,9 @@ vi.mock('@/components/player/av/AvSlideView', () => ({
       data-geometry-overlay={geometryOverlay}
       data-geometry-overlay-opacity={geometryOverlayOpacity}
     >
-      {timedPreview
+      {screenState === 'blank' || screenState === 'blackout'
+        ? ''
+        : timedPreview
         ? `media:${timedPreview.kind}:${timedPreview.title}`
         : deckPage
           ? `deck:${deckPage.mediaId}:${deckPage.assetId}`
@@ -381,10 +393,12 @@ beforeEach(() => {
   window.localStorage.setItem('avOutputAutoOpen', 'false')
   bilingualEnabled = false
   projectionListener = null
+  projectionSnapshot = null
   navigate.mockReset()
   broadcast.mockReset()
   closeSync.mockReset()
   writeSessionState.mockReset()
+  writeProjectionSnapshot.mockReset()
   writePreferences.mockReset()
   setIndexSearchSync.mockReset()
   readSessionState.mockReset().mockReturnValue({
@@ -425,6 +439,38 @@ beforeEach(() => {
 })
 
 describe('PlayerAv', () => {
+  it('clears the saved projection before opening a new output', async () => {
+    projectionSnapshot = buildAvProjectionCommand({
+      sessionId: 'shared',
+      commandId: 41,
+      content: { type: 'video', mediaId: 'old-media', assetId: 'old-asset' },
+      contentLayer: readPreferences().contentLayer,
+      backgroundLayer: { preset: 2 },
+      transition: readPreferences().transition,
+      screenState: 'live',
+      itemTitle: 'Previous video',
+      nextPreview: null,
+      playback: { action: 'play', volume: 1, muted: false, loop: false, issuedAtMs: 1 },
+    })
+
+    render(<PlayerAv type="setlist" id="setlist-1" player={player} allowNetworkFetch={false} />)
+
+    await waitFor(() => expect(writeProjectionSnapshot).toHaveBeenCalledOnce())
+    const [sessionId, command] = writeProjectionSnapshot.mock.lastCall as [
+      string,
+      { commandId: number; intent: string; content: { type: string }; screenState: string; playback?: unknown },
+    ]
+    expect(sessionId).toBe('shared')
+    expect(command).toMatchObject({
+      commandId: 42,
+      intent: 'clear',
+      content: { type: 'empty' },
+      screenState: 'blank',
+    })
+    expect(command.playback).toBeUndefined()
+    expect(screen.getByTestId('preview-text')).toBeEmptyDOMElement()
+  })
+
   it('closes the automatically opened output when leaving the player', async () => {
     window.localStorage.removeItem('avOutputAutoOpen')
     const output = { close: vi.fn(), opener: window }
@@ -640,6 +686,7 @@ describe('PlayerAv', () => {
       />,
     )
 
+    await user.click(screen.getByRole('button', { name: 'Select slide 0' }))
     expect(screen.getByRole('button', { name: 'player.language.current' })).toHaveTextContent('en')
     expect(screen.getByTestId('preview-text')).toHaveTextContent('Hello')
 
@@ -673,6 +720,7 @@ describe('PlayerAv', () => {
       />,
     )
 
+    await user.click(screen.getByRole('button', { name: 'Select slide 0' }))
     expect(screen.getByTestId('toc-current-language')).toHaveTextContent('1')
     expect(screen.getByText('Anker')).toBeInTheDocument()
     expect(screen.getByTestId('preview-text')).toHaveTextContent('Hallo')
@@ -696,8 +744,9 @@ describe('PlayerAv', () => {
     })
   })
 
-  it('shows bilingual structured preview content when the preference is enabled', () => {
+  it('shows bilingual structured preview content when the preference is enabled', async () => {
     bilingualEnabled = true
+    const user = userEvent.setup()
 
     render(
       <PlayerAv
@@ -708,6 +757,7 @@ describe('PlayerAv', () => {
       />,
     )
 
+    await user.click(screen.getByRole('button', { name: 'Select slide 0' }))
     expect(screen.getByTestId('preview-text')).toHaveTextContent('Hallo|Hello')
   })
 
@@ -756,6 +806,7 @@ describe('PlayerAv', () => {
       />,
     )
 
+    await user.click(screen.getByRole('button', { name: 'Select slide 0' }))
     expect(screen.getByTestId('preview-text')).toHaveTextContent('Hallo|Hello')
     expect(screen.getByTestId('preview-text')).toHaveAttribute('data-font-size', '72')
     expect(screen.getByTestId('preview-text')).toHaveAttribute('data-geometry-overlay', 'circle')
@@ -840,6 +891,7 @@ describe('PlayerAv', () => {
       />,
     )
 
+    await user.click(screen.getByRole('button', { name: 'Select slide 0' }))
     await user.click(screen.getByRole('button', { name: 'English row' }))
 
     await waitFor(() => {
@@ -1370,7 +1422,10 @@ describe('PlayerAv', () => {
     )
     expect(open).toHaveAttribute('target', '_blank')
     expect(screen.getByTestId('av-spotify-panel')).toBeInTheDocument()
-    expect(broadcast).not.toHaveBeenCalled()
+    expect(broadcast.mock.calls.every(([command]) => {
+      const projection = command as { playback?: unknown }
+      return projection.playback == null
+    })).toBe(true)
   })
 
   it('I5: web pages require Show and warn when no output is open', async () => {
@@ -1380,9 +1435,11 @@ describe('PlayerAv', () => {
     )
     expect(screen.getByRole('button', { name: 'player.av.show' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'player.av.play' })).not.toBeInTheDocument()
+    await waitFor(() => expect(broadcast).toHaveBeenCalled())
+    const initialCommandCount = broadcast.mock.calls.length
     await user.click(screen.getByRole('button', { name: 'player.av.show' }))
     expect(screen.getByText('player.av.missingOutputShow')).toBeInTheDocument()
-    expect(broadcast).not.toHaveBeenCalled()
+    expect(broadcast).toHaveBeenCalledTimes(initialCommandCount)
   })
 
   it('I5: Show projects a web page and Hide/Reload issue pause/restart', async () => {
