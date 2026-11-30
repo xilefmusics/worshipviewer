@@ -44,7 +44,8 @@ beforeEach(() => {
   mocks.getVersion.mockResolvedValue('0.18.0')
   mocks.isTauri.mockReturnValue(false)
   vi.stubGlobal('navigator', {
-    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
+    userAgent:
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
     platform: 'MacIntel',
     maxTouchPoints: 0,
   })
@@ -64,7 +65,7 @@ describe('AboutView version metadata', () => {
 
     await waitFor(() => expect(valueFor('Server version')).toHaveTextContent('0.7.4'))
     expect(valueFor('Client version')).toHaveTextContent(__APP_VERSION__)
-    expect(valueFor('Platform')).toHaveTextContent('Web')
+    expect(valueFor('Platform')).toHaveTextContent('Web (Safari)')
     expect(valueFor('Operating system')).toHaveTextContent('macOS')
     expect(mocks.getVersion).not.toHaveBeenCalled()
     expect(mocks.getAbout).toHaveBeenCalledWith('/api/v1/about', expect.objectContaining({ signal: expect.any(AbortSignal) }))

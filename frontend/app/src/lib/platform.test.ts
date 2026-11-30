@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import {
+  detectBrowser,
   detectOperatingSystem,
   detectKeyboardShortcutPlatform,
   isAndroidChrome,
@@ -10,6 +11,21 @@ import {
   isMacDesktopSafari,
   needsSafariPdfPrintHint,
 } from '@/lib/platform'
+
+describe('browser detection', () => {
+  it.each([
+    ['Edge', 'Mozilla/5.0 Chrome/120.0.0.0 Safari/537.36 Edg/120.0.0.0'],
+    ['Samsung Internet', 'Mozilla/5.0 Chrome/110.0.0.0 Safari/537.36 SamsungBrowser/23.0'],
+    ['Opera', 'Mozilla/5.0 Chrome/120.0.0.0 Safari/537.36 OPR/106.0.0.0'],
+    ['Firefox', 'Mozilla/5.0 Gecko/20100101 Firefox/120.0'],
+    ['Chrome', 'Mozilla/5.0 Chrome/120.0.0.0 Safari/537.36'],
+    ['Chromium', 'Mozilla/5.0 Chromium/120.0.0.0 Safari/537.36'],
+    ['Safari', 'Mozilla/5.0 Version/17.0 Safari/605.1.15'],
+    ['Browser', 'ExampleBrowser/1.0'],
+  ])('detects %s', (expected, userAgent) => {
+    expect(detectBrowser({ userAgent })).toBe(expected)
+  })
+})
 
 describe('operating system detection', () => {
   it.each([

@@ -1,28 +1,19 @@
 import { useQuery } from '@tanstack/react-query'
 import { getVersion } from '@tauri-apps/api/app'
-import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { api } from '@/api/client'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { detectOperatingSystem } from '@/lib/platform'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { detectBrowser, detectOperatingSystem } from '@/lib/platform'
 import { usePwaUpdate } from '@/pwa/pwa-update-context'
 import { isTauri } from '@tauri-apps/api/core'
 
-function formatBuildDate(iso: string, locale: string): string {
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return iso
-  return new Intl.DateTimeFormat(locale, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(date)
-}
-
 export function AboutView() {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const { status, needRefresh, checkForUpdate, applyUpdate } = usePwaUpdate()
   const nativeApp = isTauri()
+  const browser = detectBrowser()
   const operatingSystem = detectOperatingSystem()
 
   const clientVersionQuery = useQuery({
@@ -47,10 +38,6 @@ export function AboutView() {
     staleTime: 60_000,
   })
 
-  const frontendBuildDate = useMemo(
-    () => formatBuildDate(__APP_BUILD_DATE__, i18n.language),
-    [i18n.language],
-  )
   const clientVersion = nativeApp
     ? (clientVersionQuery.data ??
       (clientVersionQuery.isError ? t('about.unavailable') : t('about.loading')))
@@ -78,13 +65,11 @@ export function AboutView() {
           className="size-16 rounded-2xl shadow-[var(--shadow-elevated)]"
         />
         <h1 className="text-lg font-semibold text-[var(--color-foreground)]">{t('about.appName')}</h1>
-        <p className="text-sm text-[var(--color-muted-foreground)]">{t('about.tagline')}</p>
       </div>
 
       <Card>
         <CardHeader className="p-4 pb-3">
           <CardTitle className="text-base">{t('about.versionLabel')}</CardTitle>
-          <CardDescription>{t('about.tagline')}</CardDescription>
         </CardHeader>
         <CardContent className="p-4 pt-0">
           <dl className="flex flex-col gap-2">
@@ -96,13 +81,12 @@ export function AboutView() {
             <MetadataRow label={t('about.serverVersionLabel')} value={serverVersion} mono />
             <MetadataRow
               label={t('about.platformLabel')}
-              value={t(nativeApp ? 'about.nativePlatform' : 'about.webPlatform')}
+              value={t(nativeApp ? 'about.nativePlatform' : 'about.webPlatform', { browser })}
             />
             <MetadataRow
               label={t('about.operatingSystemLabel')}
               value={t(`about.operatingSystems.${operatingSystem}`)}
             />
-            <MetadataRow label={t('about.frontendBuildDateLabel')} value={frontendBuildDate} />
           </dl>
         </CardContent>
       </Card>
