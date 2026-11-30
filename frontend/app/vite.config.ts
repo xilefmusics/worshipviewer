@@ -13,6 +13,9 @@ import {
   isAvOutputPath,
 } from './src/lib/player/av-output-csp'
 
+// Workbox and Vite's dev proxy both match against the path and query string.
+const oauthProtocolRoute = /^\/oauth\/(authorize|token|revoke)(?:\?|$)/
+
 function gitVersion(): string {
   if (process.env.VITE_APP_VERSION) return process.env.VITE_APP_VERSION
   try {
@@ -126,7 +129,7 @@ export default defineConfig(({ mode }) => {
           navigateFallbackDenylist: [
             /^\/api\//,
             /^\/auth\//,
-            /^\/oauth\/(authorize|token|revoke)$/,
+            oauthProtocolRoute,
             /^\/player\/output/,
           ],
         },
@@ -150,7 +153,7 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '/api': { target: proxyTarget, changeOrigin: true, ws: true },
         '/auth': { target: proxyTarget, changeOrigin: true },
-        '^/oauth/(authorize|token|revoke)$': { target: proxyTarget },
+        [oauthProtocolRoute.source]: { target: proxyTarget },
         '^/\\.well-known/oauth-(authorization-server|protected-resource)(/mcp)?$': {
           target: proxyTarget,
         },
