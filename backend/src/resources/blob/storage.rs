@@ -80,6 +80,43 @@ impl BlobStorage for FsBlobStorage {
                 return;
             }
         };
+
+        let directory = match Path::new(&self.blob_dir).canonicalize() {
+            Ok(directory) => directory,
+            Err(err) => {
+                tracing::warn!(error = %err, "failed to resolve blob storage directory during delete");
+                return;
+            }
+        };
+        let path = match path.canonicalize() {
+            Ok(path) => path,
+            Err(err) if err.kind() == ErrorKind::NotFound => {
+                tracing::debug!(
+                    blob_id = %blob.id,
+                    path = %path.display(),
+                    "blob file already absent during delete"
+                );
+                return;
+            }
+            Err(err) => {
+                tracing::warn!(
+                    blob_id = %blob.id,
+                    path = %path.display(),
+                    error = %err,
+                    "failed to resolve blob file during delete"
+                );
+                return;
+            }
+        };
+        if !path.starts_with(&directory) {
+            tracing::warn!(
+                blob_id = %blob.id,
+                path = %path.display(),
+                "resolved blob path is outside storage directory"
+            );
+            return;
+        }
+
         match std::fs::remove_file(&path) {
             Ok(()) => {}
             Err(err) if err.kind() == ErrorKind::NotFound => {
@@ -152,6 +189,25 @@ mod tests {
             storage.delete_blob_file(blob);
             assert!(!blob_dir.join(expected_name).exists());
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn delete_does_not_follow_symlinks_outside_storage_directory() {
+        let temp_dir = tempfile::tempdir().expect("tempdir");
+        let blob_dir = temp_dir.path().join("blobs");
+        std::fs::create_dir_all(&blob_dir).expect("create blob directory");
+        let outside_path = temp_dir.path().join("outside.png");
+        std::fs::write(&outside_path, b"keep me").expect("write sentinel");
+        let blob_path = blob_dir.join("png_123.png");
+        std::os::unix::fs::symlink(&outside_path, &blob_path).expect("create symlink");
+        let storage = FsBlobStorage::new(blob_dir.to_string_lossy().into_owned())
+            .expect("initialize blob storage");
+
+        storage.delete_blob_file(&blob("png_123", FileType::PNG));
+
+        assert!(outside_path.is_file());
+        assert!(blob_path.exists());
     }
 
     #[test]
