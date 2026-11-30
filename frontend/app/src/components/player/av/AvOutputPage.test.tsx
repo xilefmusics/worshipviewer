@@ -40,6 +40,8 @@ vi.mock('@/lib/player/av-projection-sync', () => ({
     }
   },
   readOrCreateAvOutputId: () => 'out-1',
+  removeAvOutputPresence: vi.fn(),
+  writeAvOutputPresence: vi.fn(),
 }))
 
 const layers = {

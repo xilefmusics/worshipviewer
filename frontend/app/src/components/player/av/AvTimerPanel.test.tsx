@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ComponentProps } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -6,13 +6,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AvTimerPanel } from '@/components/player/av/AvTimerPanel'
 import { DEFAULT_AV_PREFERENCES } from '@/lib/player/av-preferences'
 
-const { invoke, isTauri, useInfiniteQuery } = vi.hoisted(() => ({
-  invoke: vi.fn(),
-  isTauri: vi.fn(),
+const { useInfiniteQuery } = vi.hoisted(() => ({
   useInfiniteQuery: vi.fn(),
 }))
 
-vi.mock('@tauri-apps/api/core', () => ({ invoke, isTauri }))
 vi.mock('@tanstack/react-query', () => ({
   useInfiniteQuery,
   useQueryClient: () => ({}),
@@ -35,6 +32,8 @@ function panelProps(): ComponentProps<typeof AvTimerPanel> {
     durationSeconds: 300,
     endsAtMs: null,
     now: 0,
+    playbackError: false,
+    audioPlaying: false,
     backgroundLayer: DEFAULT_AV_PREFERENCES.backgroundLayer,
     contentLayer,
     foregroundSettings: {
@@ -52,6 +51,7 @@ function panelProps(): ComponentProps<typeof AvTimerPanel> {
     onAudioChange: vi.fn(),
     onDurationChange: vi.fn(),
     onStart: vi.fn(),
+    onResumeAudio: vi.fn(),
     onStop: vi.fn(),
     onDelete: vi.fn(),
     onSelectBackgroundPreset: vi.fn(),
@@ -67,11 +67,6 @@ function panelProps(): ComponentProps<typeof AvTimerPanel> {
 
 describe('AvTimerPanel', () => {
   beforeEach(() => {
-    window.localStorage.clear()
-    window.localStorage.setItem('avAudioOutputDevice', 'coreaudio:interface')
-    window.localStorage.setItem('avAudioOutputChannelStart', '2')
-    invoke.mockReset().mockResolvedValue(undefined)
-    isTauri.mockReturnValue(true)
     useInfiniteQuery.mockReturnValue({
       data: { pages: [{ items: [audioMedia] }] },
       isLoading: false,
@@ -82,28 +77,12 @@ describe('AvTimerPanel', () => {
     })
   })
 
-  it('routes countdown audio through the selected native output and mutes the webview player', async () => {
-    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined)
-    render(<AvTimerPanel {...panelProps()} />)
+  it('starts the timer through its controller callback', async () => {
+    const props = panelProps()
+    render(<AvTimerPanel {...props} />)
 
     await userEvent.setup().click(screen.getByRole('button', { name: 'player.av.timerStart' }))
 
-    await waitFor(() => {
-      expect(invoke).toHaveBeenCalledWith('audio_play_timer_media', {
-        request: {
-          mediaId: audio.mediaId,
-          assetId: audio.assetId,
-          deviceId: 'coreaudio:interface',
-          channelStart: 2,
-          positionSeconds: 0,
-          volume: 1,
-          muted: false,
-          playing: true,
-          looped: true,
-        },
-      })
-    })
-    expect(document.querySelector('audio')).toHaveProperty('muted', true)
-    expect(play).not.toHaveBeenCalled()
+    expect(props.onStart).toHaveBeenCalledOnce()
   })
 })

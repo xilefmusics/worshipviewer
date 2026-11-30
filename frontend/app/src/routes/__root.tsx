@@ -4,6 +4,7 @@ import { createRootRouteWithContext, Outlet, type ErrorComponentProps } from '@t
 import { useTranslation } from 'react-i18next'
 import { Toaster } from 'sonner'
 
+import { AvTimerAudioProvider } from '@/components/player/av/AvTimerAudioProvider'
 import { isNetworkError } from '@/lib/session-cache'
 
 export interface RouterAppContext {
@@ -35,7 +36,9 @@ function RootLayout() {
           },
         }}
       />
-      <Outlet />
+      <AvTimerAudioProvider>
+        <Outlet />
+      </AvTimerAudioProvider>
     </div>
   )
 }

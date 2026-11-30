@@ -22,6 +22,7 @@ const writeViewState = vi.fn()
 let viewState = { transposeByItem: {}, languageByItem: { 0: 1 } }
 let projectionListener: ((message: unknown) => void) | null = null
 let projectionSnapshot: unknown = null
+let activeSession = false
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, ...props }: { children?: ReactNode } & Record<string, unknown>) => (
@@ -70,6 +71,7 @@ vi.mock('@/lib/player/av-projection-sync', () => ({
     readLatest: vi.fn(),
   }),
   getAvProjectionSessionId: () => 'shared',
+  hasRecentAvOutput: () => false,
   newAvOutputWindowName: () => 'wv-av-output-test',
   readAvProjectionSnapshot: () => projectionSnapshot,
   writeAvProjectionSnapshot: (...args: unknown[]) => {
@@ -120,6 +122,8 @@ vi.mock('@/lib/player/av-preferences', () => ({
 }))
 
 vi.mock('@/lib/player/av-session-state', () => ({
+  isActiveAvSession: () => activeSession,
+  markActiveAvSession: () => { activeSession = true },
   readAvSessionState: (...args: unknown[]) => readSessionState(...args),
   writeAvSessionState: (...args: unknown[]) => writeSessionState(...args),
 }))
@@ -394,6 +398,7 @@ beforeEach(() => {
   bilingualEnabled = false
   projectionListener = null
   projectionSnapshot = null
+  activeSession = false
   navigate.mockReset()
   broadcast.mockReset()
   closeSync.mockReset()
@@ -471,28 +476,78 @@ describe('PlayerAv', () => {
     expect(screen.getByTestId('preview-text')).toBeEmptyDOMElement()
   })
 
-  it('closes the automatically opened output when leaving the player', async () => {
+  it('restores the existing projection and running timer for the same AV session', async () => {
+    const endsAtMs = Date.now() + 60_000
+    const timer = {
+      id: 'timer-1',
+      audio: { mediaId: 'audio-1', assetId: 'asset-1', title: 'Countdown audio' },
+      durationSeconds: 60,
+      endsAtMs,
+    }
+    activeSession = true
+    readSessionState.mockReturnValue({
+      itemIndex: 0,
+      slideIndex: 0,
+      screenState: 'live',
+      projected: { itemIndex: 0, slideIndex: 0, screenState: 'live' },
+      timerItems: [timer],
+      selectedTimerId: timer.id,
+      livePlayback: null,
+      controllerVolume: 1,
+      controllerMuted: false,
+      controllerLoop: false,
+    })
+    projectionSnapshot = buildAvProjectionCommand({
+      sessionId: 'shared',
+      commandId: 7,
+      content: { type: 'timer', endsAtMs },
+      contentLayer: readPreferences().contentLayer,
+      backgroundLayer: { preset: 2 },
+      transition: readPreferences().transition,
+      screenState: 'live',
+      itemTitle: 'Timer',
+      nextPreview: null,
+    })
+
+    render(<PlayerAv type="setlist" id="setlist-1" player={player} allowNetworkFetch={false} />)
+
+    await waitFor(() => expect(writeSessionState).toHaveBeenCalledWith(
+      'setlist',
+      'setlist-1',
+      expect.objectContaining({
+        projected: { itemIndex: 0, slideIndex: 0, screenState: 'live' },
+        timerItems: [timer],
+        selectedTimerId: 'timer-1',
+      }),
+    ))
+    expect(writeProjectionSnapshot).not.toHaveBeenCalled()
+    expect(broadcast).not.toHaveBeenCalledWith(expect.objectContaining({ intent: 'clear' }))
+  })
+
+  it('keeps the automatically opened output when leaving the player', async () => {
     window.localStorage.removeItem('avOutputAutoOpen')
     const output = { close: vi.fn(), opener: window }
     const open = vi.spyOn(window, 'open').mockReturnValue(output as unknown as Window)
     const { unmount } = render(<PlayerAv type="setlist" id="setlist-1" player={player} allowNetworkFetch={false} />)
-    expect(open).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1), { timeout: 2500 })
     expect(output.opener).toBeNull()
     expect(screen.queryByRole('button', { name: /player\.av\.openOutput/ })).not.toBeInTheDocument()
     unmount()
-    await waitFor(() => expect(output.close).toHaveBeenCalledOnce())
+    expect(output.close).not.toHaveBeenCalled()
     open.mockRestore()
     window.localStorage.removeItem('avOutputAutoOpen')
   })
 
-  it('closes the automatically opened output when the controller page is hidden', () => {
+  it('keeps the automatically opened output when the controller page is hidden', async () => {
     window.localStorage.setItem('avOutputAutoOpen', 'true')
     const output = { close: vi.fn(), opener: window }
     const open = vi.spyOn(window, 'open').mockReturnValue(output as unknown as Window)
     const { unmount } = render(<PlayerAv type="setlist" id="setlist-1" player={player} allowNetworkFetch={false} />)
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1), { timeout: 2500 })
     window.dispatchEvent(new Event('pagehide'))
-    expect(output.close).toHaveBeenCalledOnce()
+    expect(output.close).not.toHaveBeenCalled()
     unmount()
+    expect(output.close).not.toHaveBeenCalled()
     open.mockRestore()
     window.localStorage.removeItem('avOutputAutoOpen')
   })

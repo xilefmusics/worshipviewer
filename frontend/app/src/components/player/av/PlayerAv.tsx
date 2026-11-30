@@ -8,7 +8,8 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { AvMediaTransportPanel } from '@/components/player/av/AvMediaTransportPanel'
-import { AvTimerPanel, type AvTimerAudio } from '@/components/player/av/AvTimerPanel'
+import { AvTimerPanel } from '@/components/player/av/AvTimerPanel'
+import { useAvTimerAudio } from '@/components/player/av/av-timer-audio-context'
 import { AvSpotifyPanel } from '@/components/player/av/AvSpotifyPanel'
 import { AvOutlinePanel } from '@/components/player/av/AvOutlinePanel'
 import { AvSectionShortcuts } from '@/components/player/av/AvSectionShortcuts'
@@ -93,6 +94,7 @@ import {
 import {
   aggregateAvPlayback,
   AV_OUTPUT_HEARTBEAT_MS,
+  AV_OUTPUT_MISSING_AFTER_MS,
   INITIAL_CONTROLLER_PROJECTION_STATE,
   hasReadyAvOutput,
   nextAvProjectionCommandId,
@@ -103,15 +105,20 @@ import {
 import {
   createAvProjectionChannel,
   getAvProjectionSessionId,
+  hasRecentAvOutput,
   newAvOutputWindowName,
   readAvProjectionSnapshot,
   writeAvProjectionSnapshot,
   type AvProjectionChannel,
 } from '@/lib/player/av-projection-sync'
 import {
+  isActiveAvSession,
+  markActiveAvSession,
   readAvSessionState,
   writeAvSessionState,
+  type AvTimerItemState,
   type AvSessionState,
+  type SavedAvSessionState,
 } from '@/lib/player/av-session-state'
 import {
   clearLanguageForItem,
@@ -144,12 +151,7 @@ import type { ChordSongData } from '@/ports/chord-engine'
 import './player-av.css'
 
 type Player = components['schemas']['Player']
-type AvTimerItem = {
-  id: string
-  audio: AvTimerAudio | null
-  durationSeconds: number
-  endsAtMs: number | null
-}
+type AvTimerItem = AvTimerItemState
 
 type PlayerAvProps = {
   type: PlayerEntityType
@@ -316,11 +318,32 @@ export function PlayerAv({
   const navigate = useNavigate()
   const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
   const bilingualEnabled = useAvBilingualPreference()
+  const {
+    selectAudio: selectTimerAudio,
+    playAudio: playTimerAudio,
+    pauseAudio: pauseTimerAudio,
+    playbackError: timerAudioPlaybackError,
+    playing: timerAudioPlaying,
+  } = useAvTimerAudio()
   const [autoOpenOutput] = useState(readAvOutputAutoOpen)
   const autoOpenAttempted = useRef(false)
-  const automaticOutputWindow = useRef<Window | null>(null)
-  const autoOutputEffectGeneration = useRef(0)
   const [prefs, setPrefs] = useState<AvPreferences>(() => readAvPreferences())
+  const sessionId = getAvProjectionSessionId()
+  const [savedAvState] = useState(() => readAvSessionState(type, id))
+  const [resumeSameSession] = useState(() => !slideOnly && isActiveAvSession(type, id))
+  const startItem = initialIndex ?? savedAvState.itemIndex ?? player.index
+  const resumeSavedItem = initialIndex == null || initialIndex === savedAvState.itemIndex
+  const [resumeProjectionSnapshot] = useState(() =>
+    resumeSameSession && resumeSavedItem ? readAvProjectionSnapshot(sessionId) : null,
+  )
+  const resumeProjection = resumeProjectionSnapshot != null
+  const [initialControllerState] = useState<AvControllerProjectionState>(() => resumeProjectionSnapshot
+    ? {
+        ...INITIAL_CONTROLLER_PROJECTION_STATE,
+        latestCommandId: resumeProjectionSnapshot.commandId,
+        latestCommand: resumeProjectionSnapshot,
+      }
+    : INITIAL_CONTROLLER_PROJECTION_STATE)
   const pendingRoomBackgroundRef = useRef<{
     playerId: string
     background: AvBackgroundLayer
@@ -328,15 +351,17 @@ export function PlayerAv({
   const playerBackgroundLayer = sharedBackgroundLayer ?? prefs.backgroundLayer
   const [viewState, setViewState] = useState<PlayerViewState>(() => readPlayerViewState(type, id))
   const [session, setSession] = useState<AvSessionState>(() => {
-    const saved = readAvSessionState(type, id)
-    const startItem = initialIndex ?? saved.itemIndex ?? player.index
-    const startSlide = initialIndex != null ? 0 : saved.slideIndex
-    return { ...saved, itemIndex: startItem, slideIndex: startSlide }
+    const startSlide = resumeSavedItem ? savedAvState.slideIndex : 0
+    return {
+      itemIndex: startItem,
+      slideIndex: startSlide,
+      screenState: savedAvState.screenState,
+    }
   })
-  const [timerItems, setTimerItems] = useState<AvTimerItem[]>([])
-  const [selectedTimerId, setSelectedTimerId] = useState<string | null>(null)
+  const [timerItems, setTimerItems] = useState<AvTimerItem[]>(() => slideOnly ? [] : savedAvState.timerItems ?? [])
+  const [selectedTimerId, setSelectedTimerId] = useState<string | null>(() => slideOnly ? null : savedAvState.selectedTimerId ?? null)
   const [timerNow, setTimerNow] = useState(() => Date.now())
-  const timerIdRef = useRef<string | null>(null)
+  const timerIdRef = useRef<string | null>(savedAvState.timerItems?.[0]?.id ?? null)
   const selectedTimer = timerItems.find((timer) => timer.id === selectedTimerId) ?? null
   const runningTimer = timerItems.find((timer) => timer.endsAtMs != null && timer.endsAtMs > timerNow) ?? null
   const timerForPanel = selectedTimer ?? runningTimer
@@ -353,14 +378,14 @@ export function PlayerAv({
     : formatAvTimerRemaining(selectedTimerRemainingMs)
   /** What the output window shows — lags behind `session` until the user navigates slides. */
   const [projected, setProjected] = useState<AvSessionState>(() => {
-    const saved = readAvSessionState(type, id)
-    const startItem = initialIndex ?? saved.itemIndex ?? player.index
-    const startSlide = initialIndex != null ? 0 : saved.slideIndex
+    const savedProjected = savedAvState.projected ?? savedAvState
+    const useSavedProjection = resumeProjection && resumeSavedItem
     return {
-      ...saved,
-      itemIndex: startItem,
-      slideIndex: startSlide,
-      screenState: slideOnly ? saved.screenState : 'blank',
+      itemIndex: useSavedProjection ? savedProjected.itemIndex : startItem,
+      slideIndex: useSavedProjection ? savedProjected.slideIndex : resumeSavedItem ? savedProjected.slideIndex : 0,
+      screenState: useSavedProjection
+        ? savedProjected.screenState
+        : slideOnly ? savedAvState.screenState : 'blank',
     }
   })
   const tocVisible = !embedded || showEmbeddedToc
@@ -374,22 +399,19 @@ export function PlayerAv({
     [languageByItem],
   )
 
-  const sessionId = getAvProjectionSessionId()
   const syncRef = useRef<AvProjectionChannel | null>(null)
   const skipProjectionBroadcastRef = useRef(true)
   const lastProjectionBroadcastRef = useRef<string | null>(null)
   const timerProjectionWasActiveRef = useRef(false)
-  const controllerRef = useRef<AvControllerProjectionState>(INITIAL_CONTROLLER_PROJECTION_STATE)
-  const [outputRegistry, setOutputRegistry] = useState<AvControllerProjectionState>(
-    INITIAL_CONTROLLER_PROJECTION_STATE,
-  )
-  const [projectionInitialized, setProjectionInitialized] = useState(false)
+  const controllerRef = useRef<AvControllerProjectionState>(initialControllerState)
+  const [outputRegistry, setOutputRegistry] = useState<AvControllerProjectionState>(initialControllerState)
+  const [projectionInitialized, setProjectionInitialized] = useState(resumeProjection)
   const [missingOutputWarning, setMissingOutputWarning] = useState(false)
   const [missingOutputReason, setMissingOutputReason] = useState<'play' | 'show'>('play')
-  const [livePlayback, setLivePlayback] = useState<AvProjectionPlaybackIntent | null>(null)
-  const [controllerVolume, setControllerVolume] = useState(DEFAULT_AV_PLAYBACK_VOLUME)
-  const [controllerMuted, setControllerMuted] = useState(DEFAULT_AV_PLAYBACK_MUTED)
-  const [controllerLoop, setControllerLoop] = useState(DEFAULT_AV_PLAYBACK_LOOP)
+  const [livePlayback, setLivePlayback] = useState<AvProjectionPlaybackIntent | null>(() => savedAvState.livePlayback ?? null)
+  const [controllerVolume, setControllerVolume] = useState(() => savedAvState.controllerVolume ?? DEFAULT_AV_PLAYBACK_VOLUME)
+  const [controllerMuted, setControllerMuted] = useState(() => savedAvState.controllerMuted ?? DEFAULT_AV_PLAYBACK_MUTED)
+  const [controllerLoop, setControllerLoop] = useState(() => savedAvState.controllerLoop ?? DEFAULT_AV_PLAYBACK_LOOP)
   const videoPreviewRef = useRef<HTMLVideoElement>(null)
   const [videoPreviewProgress, setVideoPreviewProgress] = useState<{
     mediaId: string
@@ -442,12 +464,13 @@ export function PlayerAv({
 
   const selectTimerItem = useCallback((timerId: string) => {
     const now = Date.now()
+    if (runningTimer && runningTimer.id !== timerId) pauseTimerAudio()
     setTimerItems((items) => items.map((item) => item.id !== timerId && item.endsAtMs != null && item.endsAtMs > now
       ? { ...item, endsAtMs: null }
       : item))
     setSelectedTimerId(timerId)
     setTimerNow(now)
-  }, [])
+  }, [pauseTimerAudio, runningTimer])
 
   const updateSelectedTimer = useCallback((updates: Partial<Pick<AvTimerItem, 'audio' | 'durationSeconds' | 'endsAtMs'>>) => {
     if (selectedTimerId == null) return
@@ -457,17 +480,25 @@ export function PlayerAv({
   const startSelectedTimer = useCallback(() => {
     if (!selectedTimer) return
     const now = Date.now()
+    const endsAtMs = now + selectedTimer.durationSeconds * 1000
     setTimerNow(now)
-    updateSelectedTimer({ endsAtMs: now + selectedTimer.durationSeconds * 1000 })
+    updateSelectedTimer({ endsAtMs })
+    playTimerAudio(selectedTimer.audio, endsAtMs)
     setLivePlayback(null)
     setSession((state) => ({ ...state, screenState: 'live' }))
     setProjected((state) => ({ ...state, screenState: 'live' }))
-  }, [selectedTimer, setLivePlayback, updateSelectedTimer])
+  }, [playTimerAudio, selectedTimer, setLivePlayback, updateSelectedTimer])
 
   const stopSelectedTimer = useCallback(() => {
     updateSelectedTimer({ endsAtMs: null })
+    pauseTimerAudio(true)
     setLivePlayback(null)
-  }, [setLivePlayback, updateSelectedTimer])
+  }, [pauseTimerAudio, setLivePlayback, updateSelectedTimer])
+
+  const resumeTimerAudio = useCallback(() => {
+    if (!timerForPanel?.audio || timerForPanel.endsAtMs == null || timerForPanel.endsAtMs <= Date.now()) return
+    playTimerAudio(timerForPanel.audio, timerForPanel.endsAtMs)
+  }, [playTimerAudio, timerForPanel])
 
   const deleteSelectedTimer = useCallback(() => {
     if (selectedTimerId == null) return
@@ -475,8 +506,15 @@ export function PlayerAv({
     setSelectedTimerId(null)
     timerIdRef.current = null
     setTimerNow(Date.now())
+    pauseTimerAudio(true)
     setLivePlayback(null)
-  }, [selectedTimerId, setLivePlayback])
+  }, [pauseTimerAudio, selectedTimerId, setLivePlayback])
+
+  const timerAudioItem = runningTimer ?? selectedTimer
+  useEffect(() => {
+    if (slideOnly) return
+    selectTimerAudio(timerAudioItem?.audio ?? null, timerAudioItem?.endsAtMs ?? null)
+  }, [selectTimerAudio, slideOnly, timerAudioItem?.audio, timerAudioItem?.endsAtMs])
 
   usePlayerIndexSearchSync(type, id, session.itemIndex, 'av')
 
@@ -960,8 +998,36 @@ export function PlayerAv({
 
   useEffect(() => {
     if (slideOnly) return
-    writeAvSessionState(type, id, session)
-  }, [id, session, slideOnly, type])
+    if (!resumeSameSession || !resumeSavedItem) pauseTimerAudio(true)
+    markActiveAvSession(type, id)
+  }, [id, pauseTimerAudio, resumeSameSession, resumeSavedItem, slideOnly, type])
+
+  useEffect(() => {
+    if (slideOnly) return
+    const savedState: SavedAvSessionState = {
+      ...session,
+      projected,
+      timerItems,
+      selectedTimerId,
+      livePlayback,
+      controllerVolume,
+      controllerMuted,
+      controllerLoop,
+    }
+    writeAvSessionState(type, id, savedState)
+  }, [
+    controllerLoop,
+    controllerMuted,
+    controllerVolume,
+    id,
+    livePlayback,
+    projected,
+    selectedTimerId,
+    session,
+    slideOnly,
+    timerItems,
+    type,
+  ])
 
   useEffect(() => {
     if (slideOnly) return
@@ -1001,30 +1067,20 @@ export function PlayerAv({
 
   useEffect(() => {
     if (!projectionInitialized || !autoOpenOutput || slideOnly || isTauri()) return
-    const effectGeneration = autoOutputEffectGeneration
-    const generation = ++effectGeneration.current
-    if (!autoOpenAttempted.current) {
+    if (autoOpenAttempted.current) return
+    const openIfMissing = () => {
+      if (autoOpenAttempted.current || hasRecentAvOutput(sessionId) || hasReadyAvOutput(controllerRef.current)) return
       autoOpenAttempted.current = true
       const url = `/player/output?s=${encodeURIComponent(sessionId)}`
       const output = window.open(url, newAvOutputWindowName())
-      if (output) {
-        // Keep a handle for cleanup without exposing the controller to the output tab.
-        output.opener = null
-        automaticOutputWindow.current = output
-      }
+      if (output) output.opener = null
     }
-    const closeOutput = () => {
-      automaticOutputWindow.current?.close()
-      automaticOutputWindow.current = null
+    if (!hasRecentAvOutput(sessionId)) {
+      openIfMissing()
+      return
     }
-    window.addEventListener('pagehide', closeOutput)
-    return () => {
-      window.removeEventListener('pagehide', closeOutput)
-      // React may immediately re-run effects in development; close only on a real departure.
-      queueMicrotask(() => {
-        if (effectGeneration.current === generation) closeOutput()
-      })
-    }
+    const timer = window.setTimeout(openIfMissing, AV_OUTPUT_MISSING_AFTER_MS + 150)
+    return () => window.clearTimeout(timer)
   }, [autoOpenOutput, projectionInitialized, sessionId, slideOnly])
 
   const projectedContent = useMemo((): AvProjectionContent => {
@@ -1939,6 +1995,8 @@ export function PlayerAv({
                   durationSeconds={timerForPanel.durationSeconds}
                   endsAtMs={timerForPanel.endsAtMs}
                   now={timerNow}
+                  playbackError={timerAudioPlaybackError}
+                  audioPlaying={timerAudioPlaying}
                   backgroundLayer={playerBackgroundLayer}
                   contentLayer={prefs.contentLayer}
                   foregroundSettings={foregroundSettings}
@@ -1950,13 +2008,17 @@ export function PlayerAv({
                   geometryOverlayRotatedBackground={prefs.geometryOverlayRotatedBackground}
                   onAudioChange={(audio) => {
                     updateSelectedTimer({ audio, endsAtMs: null })
+                    pauseTimerAudio(true)
+                    selectTimerAudio(audio)
                     setLivePlayback(null)
                   }}
                   onDurationChange={(durationSeconds) => {
                     updateSelectedTimer({ durationSeconds, endsAtMs: null })
+                    pauseTimerAudio(true)
                     setLivePlayback(null)
                   }}
                   onStart={startSelectedTimer}
+                  onResumeAudio={resumeTimerAudio}
                   onStop={stopSelectedTimer}
                   onDelete={deleteSelectedTimer}
                   onSelectBackgroundPreset={setBackgroundPreset}

@@ -386,6 +386,7 @@
       "timerDuration": "Duration",
       "timerStart": "Start timer",
       "timerRestart": "Restart timer",
+      "timerResumeAudio": "Resume countdown audio",
       "timerStop": "Stop timer",
       "timerDelete": "Delete timer",
       "timerAudioPlaybackFailed": "The timer audio could not be played.",
