@@ -12,6 +12,9 @@
 # Actix Web 4 currently requires h2 0.3 for HTTP/2; the fix is only in h2 0.4.
 # Temporarily accept RUSTSEC-2026-0258 for Cloud Run h2c support and remove this
 # exception when Actix ships a compatible patched dependency (actix/actix-web#4199).
+# RUSTSEC-2026-0620 affects curve25519-dalek 4.1.3 only when its AVX-512 backend
+# is enabled. Backend and release builds use the pinned stable toolchain and do
+# not set target-cpu=native or AVX-512 target features, so that backend is not used.
 ignore = [
     "RUSTSEC-2026-0367",
     "RUSTSEC-2026-0368",
@@ -19,4 +22,5 @@ ignore = [
     "RUSTSEC-2023-0071",
     "RUSTSEC-2026-0387",
     "RUSTSEC-2026-0258",
+    "RUSTSEC-2026-0620",
 ]
