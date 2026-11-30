@@ -55,6 +55,7 @@ All notable changes to Worship Viewer are documented here. The format follows [K
 
 ### Fixed
 
+- Keep ChatGPT MCP authorization URLs with query parameters out of the PWA navigation fallback so they reach the OAuth server.
 - New AV controllers open on the configured background without restoring prior projected content or playback.
 - Retry shared AV background changes after a Room connection reconnects.
 - Translated player chord sheets no longer show unmatched primary-language text or a generated hyphen before the first translated chord (chordlib 0.18.2).
