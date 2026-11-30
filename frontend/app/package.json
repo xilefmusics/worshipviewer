@@ -15,6 +15,7 @@
     "preview": "vite preview",
     "openapi:sync": "node scripts/openapi-sync.mjs",
     "icons:generate": "node scripts/generate-brand-icons.mjs",
+    "icons:generate:macos": "node scripts/generate-macos-icon.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:unit": "vitest run --project unit",
