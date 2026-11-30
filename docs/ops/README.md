@@ -16,7 +16,7 @@ Abbreviated procedures for deploy verification, rollback, and incident triage. E
 
 4. **Smoke library** — list songs/collections; open one song; fetch one blob byte range.
 
-5. Review startup logs for migration failures or config guard warnings (`COOKIE_SECURE`, `OTP_PEPPER`).
+5. Confirm production is configured with `COOKIE_SECURE=true`. Startup refuses production with it disabled. Review startup logs for migration failures or config guard warnings (`COOKIE_SECURE`, `OTP_PEPPER`).
 
 ## Rollback
 

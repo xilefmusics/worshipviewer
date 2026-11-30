@@ -325,7 +325,21 @@ mod tests {
         assert_eq!(cookie.same_site(), Some(SameSite::Lax));
         assert!(cookie.secure().unwrap_or(false));
         assert_eq!(cookie.path(), Some("/"));
-        assert_eq!(clear_cookie(&cfg).max_age(), Some(CookieDuration::ZERO));
+        let cleared_cookie = clear_cookie(&cfg);
+        assert!(cleared_cookie.secure().unwrap_or(false));
+        assert_eq!(cleared_cookie.max_age(), Some(CookieDuration::ZERO));
+    }
+
+    #[test]
+    fn impersonation_cookie_security_follows_local_cookie_config() {
+        let cfg = ImpersonationConfig {
+            enabled: true,
+            cookie_name: "wv_impersonation".into(),
+            secure: false,
+        };
+
+        assert!(!new_cookie("credential", &cfg).secure().unwrap_or(false));
+        assert!(!clear_cookie(&cfg).secure().unwrap_or(false));
     }
 
     #[test]

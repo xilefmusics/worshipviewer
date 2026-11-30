@@ -573,13 +573,38 @@ mod native_handoff_http_tests {
     use chrono::{Duration as ChronoDuration, Utc};
     use openidconnect::{PkceCodeChallenge, PkceCodeVerifier};
 
-    use super::{NativeExchangeRequest, native_exchange};
+    use super::{NativeExchangeRequest, native_exchange, session_cookie};
     use crate::auth::oidc::{Model as OidcModel, NativeLoginHandoff};
     use crate::settings::CookieConfig;
     use crate::test_helpers::{create_user, session_service, test_db};
 
     const VALID_STATE: &str = "1234567890abcdefghijklmnopqrstuv";
     const VALID_VERIFIER: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    #[actix_web::test]
+    async fn oidc_session_cookie_secure_flag_follows_configuration() {
+        let secure_config = CookieConfig {
+            name: "sso_session".into(),
+            secure: true,
+            session_ttl_seconds: 3600,
+            post_login_path: "/".into(),
+        };
+        assert!(
+            session_cookie("session-id", &secure_config)
+                .secure()
+                .unwrap_or(false)
+        );
+
+        let local_config = CookieConfig {
+            secure: false,
+            ..secure_config
+        };
+        assert!(
+            !session_cookie("session-id", &local_config)
+                .secure()
+                .unwrap_or(false)
+        );
+    }
 
     #[actix_web::test]
     async fn native_exchange_sets_cookie_and_consumes_code_only_after_pkce_match() {

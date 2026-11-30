@@ -313,3 +313,40 @@ fn empty_cookie(cfg: &CookieConfig) -> Cookie<'static> {
         .max_age(CookieDuration::seconds(0))
         .finish()
 }
+
+#[cfg(test)]
+mod cookie_tests {
+    use super::empty_cookie;
+    use crate::settings::CookieConfig;
+    use actix_web::cookie::SameSite;
+    use time::Duration as CookieDuration;
+
+    #[test]
+    fn logout_cookie_carries_secure_flag_when_enabled() {
+        let cfg = CookieConfig {
+            name: "sso_session".into(),
+            secure: true,
+            session_ttl_seconds: 3600,
+            post_login_path: "/".into(),
+        };
+        let cookie = empty_cookie(&cfg);
+
+        assert!(cookie.secure().unwrap_or(false));
+        assert!(cookie.http_only().unwrap_or(false));
+        assert_eq!(cookie.same_site(), Some(SameSite::Lax));
+        assert_eq!(cookie.path(), Some("/"));
+        assert_eq!(cookie.max_age(), Some(CookieDuration::seconds(0)));
+    }
+
+    #[test]
+    fn logout_cookie_preserves_local_http_configuration() {
+        let cfg = CookieConfig {
+            name: "sso_session".into(),
+            secure: false,
+            session_ttl_seconds: 3600,
+            post_login_path: "/".into(),
+        };
+
+        assert!(!empty_cookie(&cfg).secure().unwrap_or(false));
+    }
+}
