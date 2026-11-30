@@ -1,7 +1,8 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { fetchAdminUserCount } from '@/api/admin-users'
 import { fetchMonitoringMetrics } from '@/api/monitoring'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -1402,7 +1403,13 @@ export function AdminDashboardView({
   endDate: string
 }) {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const rangeWindow = resolveAdminDateRangeFromStrings(startDate, endDate)
+  const userCountQuery = useQuery({
+    queryKey: ['admin-user-count'] as const,
+    queryFn: ({ signal }) => fetchAdminUserCount(queryClient, signal),
+    staleTime: 30_000,
+  })
   const query = useQuery({
     queryKey: ['admin-monitoring-metrics', startDate, endDate] as const,
     queryFn: async ({ signal }) =>
@@ -1477,6 +1484,13 @@ export function AdminDashboardView({
             <CardContent className="flex flex-col gap-4 p-5 pt-0">
               <ChartSummaryRow
                 items={[
+                  {
+                    label: t('adminDashboard.usageSummaryRegisteredUsersLabel'),
+                    value:
+                      userCountQuery.data === undefined
+                        ? '—'
+                        : formatWholePointValue(userCountQuery.data),
+                  },
                   {
                     label: t('adminDashboard.usageSummaryDauLabel'),
                     value: formatWholePointValue(average(points.map((point) => point.dau))),
