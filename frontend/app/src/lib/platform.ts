@@ -17,6 +17,23 @@ export type OperatingSystem =
   | 'unknown'
   | 'windows'
 
+/** Detect a browser name from the browser's user agent string. */
+export function detectBrowser(
+  nav: Pick<Navigator, 'userAgent'> | undefined = globalThis.navigator,
+): string {
+  const userAgent = nav?.userAgent ?? ''
+
+  if (/(?:Edg|EdgA|EdgiOS)\//i.test(userAgent)) return 'Edge'
+  if (/SamsungBrowser\//i.test(userAgent)) return 'Samsung Internet'
+  if (/(?:OPR|OPiOS)\//i.test(userAgent)) return 'Opera'
+  if (/(?:Firefox|FxiOS)\//i.test(userAgent)) return 'Firefox'
+  if (/CriOS\//i.test(userAgent)) return 'Chrome'
+  if (/Chromium\//i.test(userAgent)) return 'Chromium'
+  if (/Chrome\//i.test(userAgent)) return 'Chrome'
+  if (/Safari\//i.test(userAgent)) return 'Safari'
+  return 'Browser'
+}
+
 /** Detect the operating system family from browser and WebView platform information. */
 export function detectOperatingSystem(
   nav: NavigatorPlatformInfo | undefined = globalThis.navigator,
