@@ -190,11 +190,11 @@ impl<R: BlobRepository, S: BlobStorage> BlobService<R, S> {
 pub type BlobServiceHandle = BlobService<SurrealBlobRepo, FsBlobStorage>;
 
 impl BlobServiceHandle {
-    pub fn build(db: std::sync::Arc<Database>, blob_dir: String) -> Self {
-        BlobService::new(
+    pub fn build(db: std::sync::Arc<Database>, blob_dir: String) -> Result<Self, AppError> {
+        Ok(BlobService::new(
             SurrealBlobRepo::new(db.clone()),
-            FsBlobStorage::new(blob_dir),
-        )
+            FsBlobStorage::new(blob_dir)?,
+        ))
     }
 }
 

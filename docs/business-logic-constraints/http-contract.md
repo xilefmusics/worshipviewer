@@ -5,6 +5,7 @@ Rules that apply across several **`/api/v1`** resources (path validation, idempo
 ## Path parameters
 
 - **BLC-HTTP-001:** WHEN a path segment that MUST match the API’s resource **id** format IS syntactically invalid THEN the API responds **400** (same class of validation as list query integers in **BLC-LP-004**; see [list-pagination.md](./list-pagination.md)).
+- Blob **DELETE** rejects IDs containing `..`, `/`, or `\\` before looking up the record, so an untrusted route ID cannot become a filesystem path component.
 
 ## Validation status codes
 

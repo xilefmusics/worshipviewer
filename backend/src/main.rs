@@ -181,7 +181,7 @@ async fn main() -> AnyResult<()> {
         "backend starting"
     );
 
-    let blob_service = BlobServiceHandle::build(db.clone(), settings.blob_dir.clone());
+    let blob_service = BlobServiceHandle::build(db.clone(), settings.blob_dir.clone())?;
     let collection_service = CollectionServiceHandle::build(db.clone());
     let media_asset_service = MediaAssetServiceHandle::build(db.clone(), &settings);
     media_asset_service
