@@ -86,6 +86,13 @@ fn build_app_with_api_limits(
         ))
         .to_string_lossy()
         .into_owned();
+    let profile_picture_dir = std::env::temp_dir()
+        .join(format!(
+            "worshipviewer_http_tests_profile_pictures_{}",
+            uuid::Uuid::new_v4()
+        ))
+        .to_string_lossy()
+        .into_owned();
     let test_settings = media_settings.unwrap_or_else(|| {
         let media_staging_dir = std::env::temp_dir()
             .join(format!(
@@ -104,6 +111,7 @@ fn build_app_with_api_limits(
         Settings {
             media_staging_dir,
             media_final_dir,
+            profile_picture_dir,
             ..Settings::default()
         }
     });
@@ -118,6 +126,11 @@ fn build_app_with_api_limits(
         db.clone(),
         media_asset_svc.clone(),
         media_processing_handle.clone(),
+    );
+    let profile_picture_svc = crate::resources::profile_picture::ProfilePictureServiceHandle::build(
+        db.clone(),
+        test_settings.profile_picture_dir.clone(),
+        blob_dir.clone(),
     );
     let cookie_cfg = Data::new(CookieConfig {
         name: "sso_session".into(),
@@ -137,6 +150,7 @@ fn build_app_with_api_limits(
             "test-version",
         )))
         .app_data(Data::new(blob_service(&db, blob_dir)))
+        .app_data(Data::new(profile_picture_svc))
         .app_data(Data::new(collection_service(&db)))
         .app_data(Data::new(media_svc))
         .app_data(Data::new(crate::resources::room::MessageRoomService::new(
@@ -173,6 +187,71 @@ fn build_app_with_api_limits(
             api_rate_limit_rps,
             api_rate_limit_burst,
         ))
+}
+
+mod profile_picture_http {
+    use actix_web::{http::StatusCode, test};
+
+    use crate::http_tests::{build_app_with_api_limits, create_session_token};
+    use crate::resources::profile_picture::{ProfilePictureFileType, ProfilePictureServiceHandle};
+    use crate::settings::Settings;
+    use crate::test_helpers::{create_user, test_db};
+
+    #[tokio::test]
+    async fn authenticated_user_can_fetch_another_users_picture() {
+        let db = test_db().await.expect("test database");
+        let owner = create_user(&db, "picture-owner@test.local")
+            .await
+            .expect("picture owner");
+        let viewer = create_user(&db, "picture-viewer@test.local")
+            .await
+            .expect("picture viewer");
+        let storage_dir = tempfile::tempdir().expect("picture storage directory");
+        let profile_dir = storage_dir.path().join("profile-pictures");
+        let blob_dir = storage_dir.path().join("blobs");
+        let profile_dir = profile_dir.to_string_lossy().into_owned();
+        let blob_dir = blob_dir.to_string_lossy().into_owned();
+        let pictures =
+            ProfilePictureServiceHandle::build(db.clone(), profile_dir.clone(), blob_dir.clone());
+        let expected = b"picture bytes";
+        pictures
+            .store_uploaded(&owner.id, ProfilePictureFileType::Png, 1, 1, expected)
+            .await
+            .expect("store picture");
+
+        let settings = Settings {
+            media_staging_dir: storage_dir
+                .path()
+                .join("media-staging")
+                .to_string_lossy()
+                .into_owned(),
+            media_final_dir: storage_dir
+                .path()
+                .join("media-final")
+                .to_string_lossy()
+                .into_owned(),
+            profile_picture_dir: profile_dir,
+            ..Settings::default()
+        };
+        let app = test::init_service(build_app_with_api_limits(
+            db.clone(),
+            1000,
+            1000,
+            Some(settings),
+        ))
+        .await;
+        let token = create_session_token(&db, viewer)
+            .await
+            .expect("viewer session token");
+        let request = test::TestRequest::get()
+            .uri(&format!("/api/v1/profile-pictures/{}", owner.id))
+            .insert_header(("Authorization", format!("Bearer {token}")))
+            .to_request();
+        let response = test::call_service(&app, request).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers().get("content-type").unwrap(), "image/png");
+        assert_eq!(test::read_body(response).await.as_ref(), expected);
+    }
 }
 
 async fn create_session_token(db: &Arc<Database>, user: User) -> AnyResult<String> {
@@ -3211,7 +3290,7 @@ mod collection_cover_http {
         let req = test::TestRequest::post()
             .uri("/api/v1/collections")
             .insert_header(("Authorization", format!("Bearer {token}")))
-            .set_json(&serde_json::json!({
+            .set_json(serde_json::json!({
                 "title": "Cover test",
                 "cover": "",
                 "songs": []
@@ -3272,7 +3351,7 @@ mod team_cover_http {
         let req = test::TestRequest::post()
             .uri("/api/v1/teams")
             .insert_header(("Authorization", format!("Bearer {token}")))
-            .set_json(&serde_json::json!({
+            .set_json(serde_json::json!({
                 "name": "Cover test team",
                 "members": []
             }))

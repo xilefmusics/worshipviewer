@@ -2,6 +2,7 @@ pub use shared::user::{CreateUser, Role, User};
 
 mod model;
 pub use model::UserRecord;
+pub(crate) use model::user_resource;
 
 pub mod repository;
 pub use repository::UserRepository;
@@ -11,8 +12,6 @@ pub use surreal_repo::SurrealUserRepo;
 
 pub mod service;
 pub use service::{UserService, UserServiceHandle};
-
-pub(crate) mod profile_picture;
 
 pub mod rest;
 

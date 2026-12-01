@@ -55,7 +55,7 @@ pub async fn handle_users(
             if dry_run {
                 let planned = serde_json::json!({
                     "method": "PUT",
-                    "path": "api/v1/users/me/profile-picture",
+                    "path": "api/v1/profile-pictures/me",
                     "content_type": ct,
                     "body_len": body.len(),
                 });
@@ -69,7 +69,7 @@ pub async fn handle_users(
             if dry_run {
                 let planned = serde_json::json!({
                     "method": "DELETE",
-                    "path": "api/v1/users/me/profile-picture",
+                    "path": "api/v1/profile-pictures/me",
                 });
                 output::print_json(&planned, &output)?;
                 return Ok(());

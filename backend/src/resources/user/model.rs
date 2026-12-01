@@ -51,11 +51,9 @@ pub struct UserRecord {
     role: RoleField,
     created_at: Datetime,
     #[serde(default)]
-    oauth_picture_url: Option<String>,
+    has_profile_picture: bool,
     #[serde(default)]
-    oauth_avatar_blob: Option<RecordId>,
-    #[serde(default)]
-    avatar_blob: Option<RecordId>,
+    has_uploaded_profile_picture: bool,
 }
 
 impl UserRecord {
@@ -65,9 +63,8 @@ impl UserRecord {
             email: self.email,
             role: self.role.0,
             created_at: self.created_at.into(),
-            oauth_picture_url: self.oauth_picture_url,
-            oauth_avatar_blob_id: self.oauth_avatar_blob.map(|id| record_id_string(&id)),
-            avatar_blob_id: self.avatar_blob.map(|id| record_id_string(&id)),
+            has_profile_picture: self.has_profile_picture,
+            has_uploaded_profile_picture: self.has_uploaded_profile_picture,
         }
     }
 
@@ -81,15 +78,8 @@ impl UserRecord {
             email: user.email,
             role: RoleField(user.role),
             created_at: user.created_at.into(),
-            oauth_picture_url: user.oauth_picture_url,
-            oauth_avatar_blob: user
-                .oauth_avatar_blob_id
-                .as_deref()
-                .map(|id| RecordId::new("blob", id)),
-            avatar_blob: user
-                .avatar_blob_id
-                .as_deref()
-                .map(|id| RecordId::new("blob", id)),
+            has_profile_picture: user.has_profile_picture,
+            has_uploaded_profile_picture: user.has_uploaded_profile_picture,
         }
     }
 }

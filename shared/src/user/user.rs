@@ -16,9 +16,8 @@ use super::Role;
         "email": "singer@example.com",
         "role": "default",
         "created_at": "2026-01-01T12:00:00Z",
-        "oauth_picture_url": null,
-        "oauth_avatar_blob_id": null,
-        "avatar_blob_id": null
+        "has_profile_picture": false,
+        "has_uploaded_profile_picture": false
     }))
 )]
 pub struct User {
@@ -26,15 +25,12 @@ pub struct User {
     pub email: String,
     pub role: Role,
     pub created_at: DateTime<Utc>,
-    /// Last `picture` claim URL seen from OIDC (used to detect when to re-fetch the cached avatar).
+    /// Whether a user-uploaded or cached OAuth profile picture is available.
     #[serde(default)]
-    pub oauth_picture_url: Option<String>,
-    /// Backend-cached OAuth profile image (`GET /api/v1/blobs/{id}/data`).
+    pub has_profile_picture: bool,
+    /// Whether the available picture was uploaded by the user.
     #[serde(default)]
-    pub oauth_avatar_blob_id: Option<String>,
-    /// User-uploaded profile image; takes precedence over [`Self::oauth_avatar_blob_id`].
-    #[serde(default)]
-    pub avatar_blob_id: Option<String>,
+    pub has_uploaded_profile_picture: bool,
 }
 
 impl User {
@@ -45,9 +41,8 @@ impl User {
             email: email.into().to_lowercase(),
             role: Role::default(),
             created_at: Utc::now(),
-            oauth_picture_url: None,
-            oauth_avatar_blob_id: None,
-            avatar_blob_id: None,
+            has_profile_picture: false,
+            has_uploaded_profile_picture: false,
         }
     }
 }

@@ -18,11 +18,12 @@
 - **BLC-USER-009:** WHEN **GET /users/{id}** runs THEN the caller MUST be platform **admin** OR otherwise be allowed by the API to read that profile; **guest** membership on someone’s **personal** team does **not** imply permission to read the **owner**’s user record (**403**).
 - **BLC-USER-010:** WHEN the current user calls **GET** or **DELETE** on **`/users/me/sessions`** or **`/users/me/sessions/{id}`** THEN only sessions belonging to **me** are visible or deletable; another user’s session id THEN **404**. See [session.md](./session.md).
 - **BLC-USER-011:** WHEN platform admin uses **`/users/{user_id}/sessions`** (and `{id}`) THEN they MAY list, **POST** (create), fetch, or delete that user’s sessions (session lifetime per server configuration).
-- **BLC-USER-015:** **`PUT /users/me/profile-picture`** uploads a profile image: **`Content-Type`** MUST be an allowed image type; body size and dimensions are capped per server configuration; the server stores bytes as a **blob** on the user’s **personal** team and sets **`avatar_blob_id`**.
-- **BLC-USER-016:** **`DELETE /users/me/profile-picture`** removes the uploaded avatar blob reference (**`avatar_blob_id`**) when present; OAuth-cached avatars (**`oauth_avatar_blob_id`**) are unchanged.
+- **BLC-USER-015:** **`PUT /profile-pictures/me`** uploads a profile image: **`Content-Type`** MUST match JPEG or PNG bytes; body size and dimensions are capped per server configuration; metadata is stored in the dedicated **`profile_picture`** table and image bytes are stored outside blob storage.
+- **BLC-USER-016:** **`DELETE /profile-pictures/me`** removes the uploaded picture while preserving a cached OAuth picture when present.
+- **BLC-USER-017:** **`GET /profile-pictures/{user_id}`** returns the uploaded picture, or the cached OAuth picture when no upload exists, to any authenticated user. Picture availability is summarized by **`has_profile_picture`** and **`has_uploaded_profile_picture`** on the user response; no blob IDs are exposed.
 
 ## Cascading deletes
 
 - **BLC-USER-012:** WHEN **`DELETE /users/{id}`** succeeds THEN that user’s sessions stop working; clients using only those sessions THEN get **401** on authenticated routes.
-- **BLC-USER-013:** WHEN the user account IS deleted THEN their **personal** team and all blobs, songs, collections, and setlists owned by that team are removed; former **guests** or **content_maintainer** members of that personal team THEN see **404** on those resources (no reassignment—contrast **shared** team **DELETE** in [team.md](./team.md)).
+- **BLC-USER-013:** WHEN the user account IS deleted THEN their **personal** team and all blobs, songs, collections, and setlists owned by that team are removed, and their dedicated profile-picture record and files are deleted; former **guests** or **content_maintainer** members of that personal team THEN see **404** on those resources (no reassignment—contrast **shared** team **DELETE** in [team.md](./team.md)).
 - **BLC-USER-014:** WHEN **`DELETE /users/{id}`** IS repeated for the same id THEN **404**.

@@ -327,7 +327,7 @@ async fn delete_blob(
         (status = 401, description = "Authentication required", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "API rate limit exceeded; see `Retry-After` and `X-RateLimit-*` response headers", body = Problem, content_type = "application/problem+json"),
         (status = 304, description = "Not modified (`If-None-Match` matches weak ETag of bytes)"),
-        (status = 404, description = "Blob not found", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "Blob not found or not readable", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Failed to download blob", body = Problem, content_type = "application/problem+json")
     ),
     tag = "Blobs",

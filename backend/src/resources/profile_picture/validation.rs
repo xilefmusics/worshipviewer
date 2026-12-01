@@ -1,9 +1,10 @@
 use std::time::Duration;
 
 use reqwest::Url;
-use shared::blob::FileType;
 
 use crate::error::AppError;
+
+use super::model::ProfilePictureFileType;
 
 /// Hosts allowed for OIDC `picture` URL fetches (Google profile CDN).
 pub fn oauth_picture_url_allowed(url: &Url) -> bool {
@@ -16,9 +17,9 @@ pub fn oauth_picture_url_allowed(url: &Url) -> bool {
     host == "googleusercontent.com" || host.ends_with(".googleusercontent.com")
 }
 
-pub fn avatar_file_type_from_magic(data: &[u8]) -> Result<FileType, AppError> {
+pub fn avatar_file_type_from_magic(data: &[u8]) -> Result<ProfilePictureFileType, AppError> {
     if data.len() >= 3 && data[0] == 0xff && data[1] == 0xd8 && data[2] == 0xff {
-        return Ok(FileType::JPEG);
+        return Ok(ProfilePictureFileType::Jpeg);
     }
     if data.len() >= 8
         && data[0] == 0x89
@@ -30,7 +31,7 @@ pub fn avatar_file_type_from_magic(data: &[u8]) -> Result<FileType, AppError> {
         && data[6] == 0x1a
         && data[7] == 0x0a
     {
-        return Ok(FileType::PNG);
+        return Ok(ProfilePictureFileType::Png);
     }
     Err(AppError::invalid_request(
         "profile picture must be PNG or JPEG",
@@ -48,7 +49,7 @@ pub fn avatar_dimensions(data: &[u8]) -> Result<(u32, u32), AppError> {
     Ok((w, h))
 }
 
-pub fn file_type_from_content_type(ct: &str) -> Result<FileType, AppError> {
+pub fn file_type_from_content_type(ct: &str) -> Result<ProfilePictureFileType, AppError> {
     let base = ct
         .trim()
         .split(';')
@@ -57,15 +58,18 @@ pub fn file_type_from_content_type(ct: &str) -> Result<FileType, AppError> {
         .trim()
         .to_ascii_lowercase();
     match base.as_str() {
-        "image/jpeg" | "image/jpg" => Ok(FileType::JPEG),
-        "image/png" => Ok(FileType::PNG),
+        "image/jpeg" | "image/jpg" => Ok(ProfilePictureFileType::Jpeg),
+        "image/png" => Ok(ProfilePictureFileType::Png),
         _ => Err(AppError::invalid_request(
             "Content-Type must be image/jpeg or image/png",
         )),
     }
 }
 
-pub fn assert_magic_matches_content_type(data: &[u8], expected: &FileType) -> Result<(), AppError> {
+pub fn assert_magic_matches_content_type(
+    data: &[u8],
+    expected: &ProfilePictureFileType,
+) -> Result<(), AppError> {
     let from_bytes = avatar_file_type_from_magic(data)?;
     if &from_bytes != expected {
         return Err(AppError::invalid_request(
@@ -160,11 +164,11 @@ mod tests {
     fn content_type_strips_charset_suffix() {
         assert_eq!(
             file_type_from_content_type("image/jpeg; charset=binary").unwrap(),
-            FileType::JPEG
+            ProfilePictureFileType::Jpeg
         );
         assert_eq!(
             file_type_from_content_type("image/png; charset=UTF-8").unwrap(),
-            FileType::PNG
+            ProfilePictureFileType::Png
         );
     }
 }

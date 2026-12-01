@@ -1,18 +1,18 @@
 use std::sync::Arc;
 
 use shared::api::ListQuery;
-use shared::blob::CreateBlob;
 use shared::user::{HttpAuditMetrics, User};
 use tracing::instrument;
 
 use crate::auth::AuthorizationContext;
 use crate::database::Database;
 use crate::error::AppError;
-use crate::resources::blob::service::BlobServiceHandle;
+use crate::resources::profile_picture::{
+    ProfilePictureServiceHandle, validation as profile_picture,
+};
 use crate::resources::team::{SurrealTeamRepo, TeamCreatePayload, TeamRepository, user_thing};
 
 use super::CreateUser;
-use super::profile_picture;
 use super::repository::UserRepository;
 use super::surreal_repo::SurrealUserRepo;
 
@@ -112,10 +112,10 @@ impl UserServiceHandle {
         )
     }
 
-    #[instrument(level = "debug", skip(self, blob_svc, ctx), fields(user_id = %ctx.user.id))]
+    #[instrument(level = "debug", skip(self, picture_svc, ctx), fields(user_id = %ctx.user.id))]
     pub async fn cache_oauth_profile_picture_if_needed(
         &self,
-        blob_svc: &BlobServiceHandle,
+        picture_svc: &ProfilePictureServiceHandle,
         ctx: &AuthorizationContext,
         picture_url: Option<String>,
         max_bytes: usize,
@@ -123,10 +123,20 @@ impl UserServiceHandle {
         let Some(ref url) = picture_url else {
             return Ok(());
         };
-        if ctx.user.oauth_picture_url.as_deref() == Some(url.as_str())
-            && ctx.user.oauth_avatar_blob_id.is_some()
+        match picture_svc
+            .has_oauth_picture_for_url(&ctx.user.id, url)
+            .await
         {
-            return Ok(());
+            Ok(true) => return Ok(()),
+            Ok(false) => {}
+            Err(error) => {
+                tracing::warn!(
+                    user_id = %ctx.user.id,
+                    error = %error,
+                    "failed to check cached oauth profile picture"
+                );
+                return Ok(());
+            }
         }
 
         let client = profile_picture::oauth_fetch_client()?;
@@ -165,60 +175,23 @@ impl UserServiceHandle {
             }
         };
 
-        if let Some(ref old) = ctx.user.oauth_avatar_blob_id
-            && let Err(e) = blob_svc.delete_blob_for_user(ctx, old).await
-        {
-            tracing::warn!(
-                user_id = %ctx.user.id,
-                blob_id = %old,
-                error = %e,
-                "failed to delete previous oauth avatar blob"
-            );
-        }
-
-        let created = match blob_svc
-            .create_blob_with_data_for_user(
-                ctx,
-                CreateBlob {
-                    owner: None,
-                    file_type,
-                    width: w,
-                    height: h,
-                    ocr: String::new(),
-                },
-                &bytes,
-            )
-            .await
-        {
-            Ok(b) => b,
-            Err(e) => {
-                tracing::warn!(
-                    user_id = %ctx.user.id,
-                    error = %e,
-                    "failed to store oauth avatar blob"
-                );
-                return Ok(());
-            }
-        };
-
-        if let Err(e) = self
-            .repo
-            .set_oauth_picture_and_oauth_avatar_blob(&ctx.user.id, url, &created.id)
+        if let Err(e) = picture_svc
+            .store_oauth(&ctx.user.id, url, file_type, w, h, &bytes)
             .await
         {
             tracing::warn!(
                 user_id = %ctx.user.id,
                 error = %e,
-                "failed to link oauth avatar on user"
+                "failed to store oauth profile picture"
             );
         }
         Ok(())
     }
 
-    #[instrument(level = "debug", err, skip(self, blob_svc, ctx, body))]
+    #[instrument(level = "debug", err, skip(self, picture_svc, ctx, body))]
     pub async fn upload_profile_picture(
         &self,
-        blob_svc: &BlobServiceHandle,
+        picture_svc: &ProfilePictureServiceHandle,
         ctx: &AuthorizationContext,
         content_type: &str,
         body: &[u8],
@@ -232,41 +205,19 @@ impl UserServiceHandle {
         let file_type = profile_picture::file_type_from_content_type(content_type)?;
         profile_picture::assert_magic_matches_content_type(body, &file_type)?;
         let (w, h) = profile_picture::avatar_dimensions(body)?;
-
-        if let Some(ref old) = ctx.user.avatar_blob_id {
-            let _ = blob_svc.delete_blob_for_user(ctx, old).await;
-        }
-
-        let created = blob_svc
-            .create_blob_with_data_for_user(
-                ctx,
-                CreateBlob {
-                    owner: None,
-                    file_type,
-                    width: w,
-                    height: h,
-                    ocr: String::new(),
-                },
-                body,
-            )
-            .await?;
-
-        self.repo
-            .set_avatar_blob(&ctx.user.id, Some(&created.id))
+        picture_svc
+            .store_uploaded(&ctx.user.id, file_type, w, h, body)
             .await?;
         self.repo.get_user(&ctx.user.id).await
     }
 
-    #[instrument(level = "debug", err, skip(self, blob_svc, ctx))]
+    #[instrument(level = "debug", err, skip(self, picture_svc, ctx))]
     pub async fn clear_uploaded_profile_picture(
         &self,
-        blob_svc: &BlobServiceHandle,
+        picture_svc: &ProfilePictureServiceHandle,
         ctx: &AuthorizationContext,
     ) -> Result<User, AppError> {
-        if let Some(ref old) = ctx.user.avatar_blob_id {
-            let _ = blob_svc.delete_blob_for_user(ctx, old).await;
-            self.repo.set_avatar_blob(&ctx.user.id, None).await?;
-        }
+        picture_svc.clear_uploaded(&ctx.user.id).await?;
         self.repo.get_user(&ctx.user.id).await
     }
 }
@@ -365,23 +316,6 @@ mod tests {
         }
 
         async fn delete_user(&self, _id: &str) -> Result<User, AppError> {
-            unreachable!("not used in these tests")
-        }
-
-        async fn set_oauth_picture_and_oauth_avatar_blob(
-            &self,
-            _user_id: &str,
-            _picture_url: &str,
-            _oauth_blob_id: &str,
-        ) -> Result<(), AppError> {
-            unreachable!("not used in these tests")
-        }
-
-        async fn set_avatar_blob(
-            &self,
-            _user_id: &str,
-            _avatar_blob_id: Option<&str>,
-        ) -> Result<(), AppError> {
             unreachable!("not used in these tests")
         }
     }

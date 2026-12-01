@@ -4523,22 +4523,14 @@
       },
       "User": {
         "example": {
-          "avatar_blob_id": null,
           "created_at": "2026-01-01T12:00:00Z",
           "email": "singer@example.com",
+          "has_profile_picture": false,
+          "has_uploaded_profile_picture": false,
           "id": "usr_example",
-          "oauth_avatar_blob_id": null,
-          "oauth_picture_url": null,
           "role": "default"
         },
         "properties": {
-          "avatar_blob_id": {
-            "description": "User-uploaded profile image; takes precedence over [`Self::oauth_avatar_blob_id`].",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -4546,22 +4538,16 @@
           "email": {
             "type": "string"
           },
+          "has_profile_picture": {
+            "description": "Whether a user-uploaded or cached OAuth profile picture is available.",
+            "type": "boolean"
+          },
+          "has_uploaded_profile_picture": {
+            "description": "Whether the available picture was uploaded by the user.",
+            "type": "boolean"
+          },
           "id": {
             "type": "string"
-          },
-          "oauth_avatar_blob_id": {
-            "description": "Backend-cached OAuth profile image (`GET /api/v1/blobs/{id}/data`).",
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "oauth_picture_url": {
-            "description": "Last `picture` claim URL seen from OIDC (used to detect when to re-fetch the cached avatar).",
-            "type": [
-              "string",
-              "null"
-            ]
           },
           "role": {
             "$ref": "#/components/schemas/Role"
@@ -5321,7 +5307,7 @@
                 }
               }
             },
-            "description": "Blob not found"
+            "description": "Blob not found or not readable"
           },
           "429": {
             "content": {
@@ -8388,6 +8374,260 @@
         ],
         "tags": [
           "Monitoring"
+        ]
+      }
+    },
+    "/api/v1/profile-pictures/me": {
+      "delete": {
+        "operationId": "delete_profile_picture",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            },
+            "description": "Removed uploaded picture if any; returns updated `User`"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "API rate limit exceeded"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "SessionToken": []
+          }
+        ],
+        "tags": [
+          "Profile pictures"
+        ]
+      },
+      "put": {
+        "operationId": "put_profile_picture",
+        "requestBody": {
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "items": {
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "items": {
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": "array"
+              }
+            }
+          },
+          "description": "Raw JPEG or PNG bytes; Content-Type must match the image magic bytes",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            },
+            "description": "Uploaded; returns updated `User`"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid Content-Type or image"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "413": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Payload too large"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "API rate limit exceeded"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Server error"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "SessionToken": []
+          }
+        ],
+        "tags": [
+          "Profile pictures"
+        ]
+      }
+    },
+    "/api/v1/profile-pictures/{user_id}": {
+      "get": {
+        "operationId": "get_profile_picture",
+        "parameters": [
+          {
+            "description": "User identifier",
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/*": {
+                "schema": {
+                  "items": {
+                    "format": "int32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Uploaded profile picture, or cached OAuth picture when no upload exists"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid user identifier"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "User or profile picture not found"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "API rate limit exceeded"
+          },
+          "500": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Failed to read profile picture"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "SessionToken": []
+          }
+        ],
+        "tags": [
+          "Profile pictures"
         ]
       }
     },
@@ -12375,166 +12615,6 @@
         ]
       }
     },
-    "/api/v1/users/me/profile-picture": {
-      "delete": {
-        "operationId": "delete_profile_picture",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/User"
-                }
-              }
-            },
-            "description": "Removed uploaded avatar if any; returns updated `User`"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Authentication required"
-          },
-          "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "API rate limit exceeded"
-          },
-          "500": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Server error"
-          }
-        },
-        "security": [
-          {
-            "SessionCookie": []
-          },
-          {
-            "SessionToken": []
-          }
-        ],
-        "tags": [
-          "Users"
-        ]
-      },
-      "put": {
-        "operationId": "put_profile_picture",
-        "requestBody": {
-          "content": {
-            "image/jpeg": {
-              "schema": {
-                "items": {
-                  "format": "int32",
-                  "minimum": 0,
-                  "type": "integer"
-                },
-                "type": "array"
-              }
-            },
-            "image/png": {
-              "schema": {
-                "items": {
-                  "format": "int32",
-                  "minimum": 0,
-                  "type": "integer"
-                },
-                "type": "array"
-              }
-            }
-          },
-          "description": "Raw JPEG or PNG bytes; Content-Type must match the image magic bytes",
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/User"
-                }
-              }
-            },
-            "description": "Uploaded; returns updated `User`"
-          },
-          "400": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Invalid Content-Type or image"
-          },
-          "401": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Authentication required"
-          },
-          "413": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Payload too large"
-          },
-          "429": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "API rate limit exceeded"
-          },
-          "500": {
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            },
-            "description": "Server error"
-          }
-        },
-        "security": [
-          {
-            "SessionCookie": []
-          },
-          {
-            "SessionToken": []
-          }
-        ],
-        "tags": [
-          "Users"
-        ]
-      }
-    },
     "/api/v1/users/me/session/metrics": {
       "get": {
         "operationId": "get_current_session_metrics",
@@ -14543,6 +14623,14 @@
         "url": "https://github.com/xilefmusics/worshipviewer/blob/main/docs/business-logic-constraints/user.md"
       },
       "name": "Users"
+    },
+    {
+      "description": "Authenticated profile-picture fetch, upload, and removal endpoints.",
+      "externalDocs": {
+        "description": "Business logic constraints (markdown in repository).",
+        "url": "https://github.com/xilefmusics/worshipviewer/blob/main/docs/business-logic-constraints/profile-picture.md"
+      },
+      "name": "Profile pictures"
     },
     {
       "description": "Song CRUD, player JSON, likes, search/sort listing.",

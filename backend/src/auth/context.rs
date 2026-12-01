@@ -31,9 +31,8 @@ pub struct AuthorizedUser {
     pub id: String,
     pub email: String,
     pub role: UserRole,
-    pub oauth_picture_url: Option<String>,
-    pub oauth_avatar_blob_id: Option<String>,
-    pub avatar_blob_id: Option<String>,
+    pub has_profile_picture: bool,
+    pub has_uploaded_profile_picture: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -146,9 +145,8 @@ impl AuthorizationContext {
             email: self.user.email.clone(),
             role: self.user.role.clone(),
             created_at: Utc::now(),
-            oauth_picture_url: self.user.oauth_picture_url.clone(),
-            oauth_avatar_blob_id: self.user.oauth_avatar_blob_id.clone(),
-            avatar_blob_id: self.user.avatar_blob_id.clone(),
+            has_profile_picture: self.user.has_profile_picture,
+            has_uploaded_profile_picture: self.user.has_uploaded_profile_picture,
         }
     }
 
@@ -189,11 +187,9 @@ pub(crate) struct AuthCtxUser {
     pub(crate) role: String,
     pub(crate) email: String,
     #[serde(default)]
-    pub(crate) oauth_picture_url: Option<String>,
+    pub(crate) has_profile_picture: bool,
     #[serde(default)]
-    pub(crate) oauth_avatar_blob_id: Option<RecordId>,
-    #[serde(default)]
-    pub(crate) avatar_blob_id: Option<RecordId>,
+    pub(crate) has_uploaded_profile_picture: bool,
 }
 
 #[derive(Debug, Deserialize, SurrealValue)]
@@ -234,9 +230,8 @@ pub(crate) fn authorization_context_from_parts(
         id: record_id_string(&u.id),
         email: u.email,
         role: parse_user_role(&u.role)?,
-        oauth_picture_url: u.oauth_picture_url,
-        oauth_avatar_blob_id: u.oauth_avatar_blob_id.map(|id| record_id_string(&id)),
-        avatar_blob_id: u.avatar_blob_id.map(|id| record_id_string(&id)),
+        has_profile_picture: u.has_profile_picture,
+        has_uploaded_profile_picture: u.has_uploaded_profile_picture,
     };
 
     let mut authorized_teams: Vec<AuthorizedTeam> = Vec::with_capacity(teams.len());
@@ -315,17 +310,15 @@ mod tests {
                 id: user_id.into(),
                 email: "u@test.local".into(),
                 role: UserRole::Default,
-                oauth_picture_url: None,
-                oauth_avatar_blob_id: None,
-                avatar_blob_id: None,
+                has_profile_picture: false,
+                has_uploaded_profile_picture: false,
             },
             actor: AuthorizedUser {
                 id: user_id.into(),
                 email: "u@test.local".into(),
                 role: UserRole::Default,
-                oauth_picture_url: None,
-                oauth_avatar_blob_id: None,
-                avatar_blob_id: None,
+                has_profile_picture: false,
+                has_uploaded_profile_picture: false,
             },
             teams: teams.into_boxed_slice().into(),
             impersonation: None,
@@ -471,9 +464,8 @@ mod tests {
                 id: rid_user("u1"),
                 role: "default".into(),
                 email: "e@test.local".into(),
-                oauth_picture_url: None,
-                oauth_avatar_blob_id: None,
-                avatar_blob_id: None,
+                has_profile_picture: false,
+                has_uploaded_profile_picture: false,
             }),
             teams: vec![AuthCtxTeam {
                 id: rid_team("t1"),

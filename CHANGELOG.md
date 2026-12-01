@@ -11,6 +11,7 @@ All notable changes to Worship Viewer are documented here. The format follows [K
 ### Added
 
 - Show the total registered user count alongside usage trends in the admin metrics dashboard.
+- Dedicated profile-picture storage and endpoints, with migration support for existing uploaded and OAuth pictures.
 - Connected device management in account settings, including browser and operating-system details, session duration, and disconnect controls.
 - Read-only remote MCP access to songs, setlists, and collections with OAuth consent, token rotation, and connected-app management.
 - Setlist songs can save AV foreground and geometry settings alongside background overrides, with previews and explicit Save and Cancel controls. Room snapshots retain these settings.
@@ -59,6 +60,7 @@ All notable changes to Worship Viewer are documented here. The format follows [K
 
 ### Fixed
 
+- Resolve the vulnerable `cross-spawn` version used by frontend lint tooling.
 - Keep ChatGPT MCP authorization URLs with query parameters out of the PWA navigation fallback so they reach the OAuth server.
 - New AV controllers open on the configured background without restoring prior projected content or playback.
 - Retry shared AV background changes after a Room connection reconnects.

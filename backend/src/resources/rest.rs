@@ -1,4 +1,6 @@
-use super::{blob, collection, media, monitoring, room, setlist, song, team, user};
+use super::{
+    blob, collection, media, monitoring, profile_picture, room, setlist, song, team, user,
+};
 use crate::about;
 use crate::auth::middleware::RequireUser;
 use crate::governor_audit::AuditRateLimit429;
@@ -33,6 +35,7 @@ pub fn scope(
             web::scope("")
                 .wrap(RequireUser)
                 .service(blob::rest::scope(blob_upload_max_bytes))
+                .service(profile_picture::scope(avatar_upload_max_bytes))
                 .service(collection::rest::scope(blob_upload_max_bytes))
                 .service(media::rest::scope(media_asset_upload_limits))
                 .service(setlist::rest::scope())
@@ -40,6 +43,6 @@ pub fn scope(
                 .service(team::rest::scope(blob_upload_max_bytes))
                 .service(team::invitations_accept_scope())
                 .service(monitoring::rest::scope())
-                .service(user::rest::scope(avatar_upload_max_bytes)),
+                .service(user::rest::scope()),
         )
 }

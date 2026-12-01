@@ -18,7 +18,7 @@
 - **BLC-BLOB-007:** WHEN the caller has **guest**-level membership on the owning team and attempts **PUT** or **DELETE** THEN the API responds **404**.
 - **BLC-BLOB-008:** WHEN the caller is the personal-team **owner**, or **admin** / **content_maintainer** on the owning team, THEN **PUT** and **DELETE** are allowed (subject to validation).
 - **BLC-BLOB-009:** WHEN **POST** omits **`owner`** THEN the new blob’s **`owner`** IS the caller’s **personal** team. WHEN **POST** includes **`owner`**, the same team ACL rules apply as for collections ([collection.md](./collection.md) **BLC-COLL-009**).
-- **BLC-BLOB-010:** WHEN **GET /blobs** or **GET /blobs/{id}** runs THEN only blobs whose **`owner`** team the caller may read are included or returned; catalog-wide readable material MAY appear without team membership where the product exposes it.
+- **BLC-BLOB-010:** WHEN **GET /blobs** or **GET /blobs/{id}** runs THEN only blobs whose **`owner`** team the caller may read are included or returned; catalog-wide readable material MAY appear without ordinary team membership.
 - **BLC-BLOB-011:** WHEN **GET …/data** runs THEN the same visibility rules as metadata **GET** apply; IF bytes are available THEN they are served.
 - **BLC-BLOB-016:** **`GET /blobs/{id}/data`** responses include a weak **`ETag`** over stored bytes, **`Content-Length`**, and **`Cache-Control: private, max-age=3600, immutable`**. **`If-None-Match`** matching the current **`ETag`** yields **304** with an empty body.
 - **BLC-BLOB-012:** WHEN **PUT** runs THEN only **`file_type`**, **`width`**, **`height`**, and **`ocr`** may change.
@@ -28,7 +28,7 @@
 ## Cascading deletes and dependents
 
 - **BLC-BLOB-014:** WHEN a blob used as a collection **`cover`** IS **DELETE**d THEN the collection is **not** removed; **`GET /collections/{id}`** still returns the collection, but **`cover`** MAY reference a deleted blob id until the collection is updated (e.g. **`PUT /collections/{id}/cover`** or **`PATCH`** with a new **`cover`**). **`GET /blobs/{id}/data`** for the deleted blob id responds **404**; clients SHOULD refresh cover references after blob deletes.
-- **BLC-BLOB-015:** WHEN a **user** account IS deleted THEN blobs owned by their **personal** team disappear with that team (see [user.md](./user.md)).
+- **BLC-BLOB-015:** WHEN a **user** account IS deleted THEN blobs owned by their **personal** team disappear with that team. Profile pictures use a separate resource and are not stored as blobs (see [profile-picture.md](./profile-picture.md)).
 
 ## Move (`POST /blobs/{id}/move`)
 

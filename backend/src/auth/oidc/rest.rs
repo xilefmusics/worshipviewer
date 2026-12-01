@@ -29,7 +29,7 @@ use crate::database::Database;
 use crate::docs::Problem;
 use crate::error::AppError;
 use crate::resources::Session;
-use crate::resources::blob::service::BlobServiceHandle;
+use crate::resources::profile_picture::ProfilePictureServiceHandle;
 use crate::resources::user::service::UserServiceHandle;
 use crate::resources::user::session::service::SessionServiceHandle;
 use crate::settings::{CookieConfig, ProfilePictureLimits};
@@ -166,7 +166,7 @@ async fn callback(
     db: Data<Database>,
     user_svc: Data<UserServiceHandle>,
     session_svc: Data<SessionServiceHandle>,
-    blob_svc: Data<BlobServiceHandle>,
+    picture_svc: Data<ProfilePictureServiceHandle>,
     pic_limits: Data<ProfilePictureLimits>,
     oidc_clients: Data<Arc<OidcClients>>,
     cookie_cfg: Data<CookieConfig>,
@@ -315,7 +315,7 @@ async fn callback(
 
     let _ = user_svc
         .cache_oauth_profile_picture_if_needed(
-            blob_svc.get_ref(),
+            picture_svc.get_ref(),
             &auth_ctx,
             picture_url,
             pic_limits.max_bytes,
@@ -655,7 +655,7 @@ mod native_handoff_http_tests {
         )
         .await;
 
-        let wrong_verifier = format!("{}", "z".repeat(64));
+        let wrong_verifier = "z".repeat(64);
         let response = test::call_service(
             &app,
             test::TestRequest::post()

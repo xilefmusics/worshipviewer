@@ -26,8 +26,7 @@ LET $s = SELECT id, user, expires_at FROM ONLY $sid;
 LET $u = IF $s == NONE {
     NONE
 } ELSE {
-    SELECT id, role, email, oauth_picture_url,
-           oauth_avatar_blob AS oauth_avatar_blob_id, avatar_blob AS avatar_blob_id
+    SELECT id, role, email, has_profile_picture, has_uploaded_profile_picture
     FROM ONLY $s.user
 };
 
@@ -97,8 +96,7 @@ pub async fn load_authorization_context_for_user(
             r"
 LET $user_rec = type::record('user', $uid);
 
-LET $u = SELECT id, role, email, oauth_picture_url,
-           oauth_avatar_blob AS oauth_avatar_blob_id, avatar_blob AS avatar_blob_id
+LET $u = SELECT id, role, email, has_profile_picture, has_uploaded_profile_picture
     FROM ONLY $user_rec;
 
 RETURN IF $u == NONE {

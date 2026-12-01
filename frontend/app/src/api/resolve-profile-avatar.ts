@@ -1,7 +1,8 @@
-import { fetchBlobImageData } from '@/api/blob-data'
+import { fetchApiPathImage } from '@/api/blob-data'
 import type { User } from '@/api/session'
+import { resolveAvatarPlan } from '@/lib/user-avatar'
 
-export type ProfileAvatarFields = Pick<User, 'avatar_blob_id' | 'oauth_avatar_blob_id'>
+export type ProfileAvatarFields = Pick<User, 'id' | 'has_profile_picture'>
 
 export type ResolvedProfileAvatar =
   | { kind: 'src'; src: string; revoke: (() => void) | null }
@@ -12,27 +13,19 @@ function objectUrlFromBlob(blob: Blob): ResolvedProfileAvatar {
   return { kind: 'src', src, revoke: () => URL.revokeObjectURL(src) }
 }
 
-async function loadStoredAvatarBlob(
-  id: string | null | undefined,
-  signal?: AbortSignal,
-): Promise<ResolvedProfileAvatar> {
-  const t = typeof id === 'string' ? id.trim() : ''
-  if (!t) return null
-  const blob = await fetchBlobImageData(t, signal)
-  if (signal?.aborted) return null
-  return blob ? objectUrlFromBlob(blob) : null
-}
-
 /**
- * Profile avatars: `GET /api/v1/blobs/{id}/data` for `avatar_blob_id`, then `oauth_avatar_blob_id`.
- * (Same binary fetch path as collection covers for non-URL refs.)
+ * Profile avatars are served by the dedicated profile-picture resource.
  */
 export async function resolveProfileAvatar(
   fields: ProfileAvatarFields,
   signal?: AbortSignal,
 ): Promise<ResolvedProfileAvatar> {
-  const primary = await loadStoredAvatarBlob(fields.avatar_blob_id, signal)
-  if (primary) return primary
-
-  return loadStoredAvatarBlob(fields.oauth_avatar_blob_id, signal)
+  const plan = resolveAvatarPlan(fields)
+  if (plan.type === 'none') return null
+  const blob = await fetchApiPathImage(
+    `/api/v1/profile-pictures/${encodeURIComponent(plan.userId)}`,
+    signal,
+  )
+  if (signal?.aborted) return null
+  return blob ? objectUrlFromBlob(blob) : null
 }

@@ -5,7 +5,7 @@ import type { User } from '@/api/session'
 import { emailInitials } from '@/lib/user-avatar'
 
 /**
- * Profile image: fetches `avatar_blob_id` then `oauth_avatar_blob_id` via blob data endpoint; falls back to two-letter initials from email.
+ * Profile image: fetches the dedicated profile-picture endpoint when available; falls back to two-letter initials from email.
  */
 export function useUserAvatarDisplay(user: User) {
   const [resolved, setResolved] = useState<{
@@ -25,8 +25,8 @@ export function useUserAvatarDisplay(user: User) {
     setFailedSrc(null)
 
     const fields = {
-      avatar_blob_id: user.avatar_blob_id,
-      oauth_avatar_blob_id: user.oauth_avatar_blob_id,
+      id: user.id,
+      has_profile_picture: user.has_profile_picture,
     }
 
     void (async () => {
@@ -53,7 +53,7 @@ export function useUserAvatarDisplay(user: User) {
         return null
       })
     }
-  }, [user.avatar_blob_id, user.oauth_avatar_blob_id])
+  }, [user.id, user.has_profile_picture])
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const imageSrc = resolved && failedSrc !== resolved.src ? resolved.src : null
