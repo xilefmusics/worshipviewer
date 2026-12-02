@@ -244,6 +244,51 @@ async fn audit_auth_login_success_emits_event() {
 }
 
 #[tokio::test]
+async fn otp_login_persists_ipad_and_native_client_hints() {
+    let db = test_db().await.expect("db");
+    let app = test::init_service(build_auth_app(db.clone(), 50, 200)).await;
+    for (email, hint, expected_browser, expected_os) in [
+        ("ipad-hint@test.local", "ipad", "Safari", "iOS"),
+        ("native-hint@test.local", "native", "Native", "macOS"),
+    ] {
+        db.remember_otp(email, "424242", "audit-test-pepper", 300)
+            .await
+            .expect("seed otp");
+        let req = test::TestRequest::post()
+            .uri("/auth/otp/verify")
+            .insert_header((
+                "User-Agent",
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) Version/17.0 Safari/605.1",
+            ))
+            .cookie(actix_web::cookie::Cookie::new("wv_login_client", hint))
+            .set_json(json!({ "email": email, "code": "424242" }))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let id = resp
+            .response()
+            .cookies()
+            .find(|cookie| cookie.name() == "sso_session")
+            .unwrap()
+            .value()
+            .to_owned();
+        let session = session_service(&db)
+            .get_session(&id)
+            .await
+            .expect("persisted session");
+        let info = session.client_info.expect("client info");
+        assert_eq!(info.browser.as_deref(), Some(expected_browser));
+        assert_eq!(info.operating_system.as_deref(), Some(expected_os));
+        if hint == "ipad" {
+            assert!(matches!(
+                info.device_type,
+                Some(shared::user::SessionDeviceType::Tablet)
+            ));
+        }
+    }
+}
+
+#[tokio::test]
 #[traced_test]
 async fn audit_auth_login_failure_emits_event() {
     let db = test_db().await.expect("db");

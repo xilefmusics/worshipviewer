@@ -177,9 +177,16 @@ export function ConnectedDevicesSettings() {
                 resolvedCurrentSessionId !== null && s.id === resolvedCurrentSessionId
               const metricSlot = metricsBySessionId[s.id]
               const deviceType = s.client_info?.device_type
-              const deviceTitle = deviceType
-                ? t(`sessions.deviceType.${deviceType}`)
-                : t('sessions.deviceType.unknown')
+              const browser = s.client_info?.browser
+              const os = s.client_info?.operating_system === 'iOS'
+                ? t('about.operatingSystems.ios')
+                : s.client_info?.operating_system
+              const client = browser === 'Native' ? t('sessions.nativeApp') : browser
+              const deviceTitle = client && os
+                ? t('sessions.clientOnOs', { client, os })
+                : client || os || (deviceType
+                  ? t(`sessions.deviceType.${deviceType}`)
+                  : t('sessions.deviceType.unknown'))
               return (
               <li
                 key={s.id}
@@ -195,10 +202,10 @@ export function ConnectedDevicesSettings() {
                     ) : null}
                   </div>
                   <p className="text-xs text-[var(--color-muted-foreground)]">
-                    {t('sessions.browser')}: {s.client_info?.browser || t('sessions.unknownValue')}
+                    {t('sessions.browser')}: {s.client_info?.browser === 'Native' ? t('about.nativePlatform') : s.client_info?.browser || t('sessions.unknownValue')}
                   </p>
                   <p className="text-xs text-[var(--color-muted-foreground)]">
-                    {t('sessions.operatingSystem')}: {s.client_info?.operating_system || t('sessions.unknownValue')}
+                    {t('sessions.operatingSystem')}: {s.client_info?.operating_system === 'iOS' ? t('about.operatingSystems.ios') : s.client_info?.operating_system || t('sessions.unknownValue')}
                   </p>
                   <p className="text-xs text-[var(--color-muted-foreground)]">
                     {t('sessions.openFor', { duration: sessionDuration(s.created_at) })}

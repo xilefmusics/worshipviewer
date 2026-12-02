@@ -1685,6 +1685,8 @@
     "browser": "Browser",
     "operatingSystem": "Operating system",
     "unknownValue": "Unknown",
+    "nativeApp": "App",
+    "clientOnOs": "{{client}} on {{os}}",
     "deviceType": {
       "desktop": "Desktop",
       "mobile": "Mobile device",
