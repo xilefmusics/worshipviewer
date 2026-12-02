@@ -285,9 +285,8 @@ mod tests {
             id: id.into(),
             email: format!("{id}@test.local"),
             role,
-            oauth_picture_url: None,
-            oauth_avatar_blob_id: None,
-            avatar_blob_id: None,
+            has_profile_picture: false,
+            has_uploaded_profile_picture: false,
         };
         AuthorizationContext {
             session: AuthorizedSession {

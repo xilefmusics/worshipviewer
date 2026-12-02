@@ -8,6 +8,8 @@ function user(partial: Partial<User> & Pick<User, 'email' | 'id'>): User {
   return {
     created_at: '2020-01-01T00:00:00Z',
     role: 'default',
+    has_profile_picture: false,
+    has_uploaded_profile_picture: false,
     email,
     id,
     ...rest,
@@ -27,43 +29,16 @@ describe('emailInitials', () => {
 })
 
 describe('resolveAvatarPlan', () => {
-  it('prefers avatar_blob_id over oauth_avatar_blob_id', () => {
+  it('returns the user ID when a picture is available', () => {
     expect(
       resolveAvatarPlan(
         user({
           id: '1',
           email: 'a@b.c',
-          avatar_blob_id: 'av1',
-          oauth_picture_url: 'https://example.com/p.png',
-          oauth_avatar_blob_id: 'oauth1',
+          has_profile_picture: true,
         }),
       ),
-    ).toEqual({ type: 'blob', id: 'av1' })
-  })
-
-  it('ignores oauth_picture_url for plan (blobs only)', () => {
-    expect(
-      resolveAvatarPlan(
-        user({
-          id: '1',
-          email: 'a@b.c',
-          oauth_picture_url: 'https://example.com/p.png',
-          oauth_avatar_blob_id: 'oauth1',
-        }),
-      ),
-    ).toEqual({ type: 'blob', id: 'oauth1' })
-  })
-
-  it('falls back to oauth_avatar_blob_id', () => {
-    expect(
-      resolveAvatarPlan(
-        user({
-          id: '1',
-          email: 'a@b.c',
-          oauth_avatar_blob_id: 'oauth1',
-        }),
-      ),
-    ).toEqual({ type: 'blob', id: 'oauth1' })
+    ).toEqual({ type: 'profile_picture', userId: '1' })
   })
 
   it('returns none when nothing set', () => {

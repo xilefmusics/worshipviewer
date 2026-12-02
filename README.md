@@ -248,7 +248,7 @@ Configuration is driven by environment variables (uppercase names matching the `
 
 The generic fixture uses these synthetic accounts for ACL testing: `platform-admin@worshipviewer.test`, `team-admin@worshipviewer.test`, `maintainer@worshipviewer.test`, `guest@worshipviewer.test`, and `outsider@worshipviewer.test`. They remain separate from `INITIAL_ADMIN_USER_EMAIL`.
 
-- **Static assets and uploads:** `STATIC_DIR`, `BLOB_DIR`, `BLOB_UPLOAD_MAX_BYTES`, `MEDIA_STAGING_DIR`, and persistent `MEDIA_FINAL_DIR`.
+- **Static assets and uploads:** `STATIC_DIR`, `BLOB_DIR`, `PROFILE_PICTURE_DIR`, `BLOB_UPLOAD_MAX_BYTES`, `MEDIA_STAGING_DIR`, and persistent `MEDIA_FINAL_DIR`.
 - **Rate limits:** `AUTH_RATE_LIMIT_RPS`, `AUTH_RATE_LIMIT_BURST`, `API_RATE_LIMIT_RPS`, `API_RATE_LIMIT_BURST`.
 - **OpenAPI metadata:** `OPENAPI_CONTACT_EMAIL`, `OPENAPI_IMPRINT_URL`.
 

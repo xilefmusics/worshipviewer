@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use std::sync::Arc;
 
-use shared::blob::CreateBlob;
+use shared::blob::{CreateBlob, FileType as BlobFileType};
 use surrealdb::types::RecordId;
 
 use shared::api::ListQuery;
@@ -15,7 +15,8 @@ use crate::auth::AuthorizationContext;
 use crate::database::Database;
 use crate::error::AppError;
 use crate::resources::blob::service::BlobServiceHandle;
-use crate::resources::user::profile_picture;
+use crate::resources::profile_picture::ProfilePictureFileType;
+use crate::resources::profile_picture::validation as image_validation;
 
 use super::model::{
     DbTeamMember, TeamCreatePayload, build_create_shared_members, can_read_team, effective_admin,
@@ -314,9 +315,9 @@ impl<R: TeamRepository> TeamService<R> {
         if body.len() > max_bytes {
             return Err(AppError::invalid_request("cover image exceeds size limit"));
         }
-        let file_type = profile_picture::file_type_from_content_type(content_type)?;
-        profile_picture::assert_magic_matches_content_type(body, &file_type)?;
-        let (width, height) = profile_picture::avatar_dimensions(body)?;
+        let file_type = image_validation::file_type_from_content_type(content_type)?;
+        image_validation::assert_magic_matches_content_type(body, &file_type)?;
+        let (width, height) = image_validation::avatar_dimensions(body)?;
 
         let resource = team_resource_or_reject_public(id)?;
         let row = self
@@ -344,7 +345,10 @@ impl<R: TeamRepository> TeamService<R> {
                 ctx,
                 CreateBlob {
                     owner: Some(current.id.clone()),
-                    file_type,
+                    file_type: match file_type {
+                        ProfilePictureFileType::Jpeg => BlobFileType::JPEG,
+                        ProfilePictureFileType::Png => BlobFileType::PNG,
+                    },
                     width,
                     height,
                     ocr: String::new(),

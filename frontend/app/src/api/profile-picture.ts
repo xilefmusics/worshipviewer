@@ -4,7 +4,7 @@ import { imageContentTypeFromBytes } from '@/lib/image-content-type'
 
 function profilePictureUrl(): string {
   const base = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '')
-  const path = '/api/v1/users/me/profile-picture'
+  const path = '/api/v1/profile-pictures/me'
   return base ? `${base}${path}` : path
 }
 

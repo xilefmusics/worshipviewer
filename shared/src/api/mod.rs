@@ -94,12 +94,12 @@ impl<C: HttpClient> ApiClient<C> {
         body: &[u8],
     ) -> Result<User, NetworkClientError> {
         self.client
-            .put_bytes_json("api/v1/users/me/profile-picture", content_type, body)
+            .put_bytes_json("api/v1/profile-pictures/me", content_type, body)
             .await
     }
 
     pub async fn delete_profile_picture(&self) -> Result<User, NetworkClientError> {
-        self.client.delete("api/v1/users/me/profile-picture").await
+        self.client.delete("api/v1/profile-pictures/me").await
     }
 
     pub async fn get_user(&self, id: &str) -> Result<User, NetworkClientError> {

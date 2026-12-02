@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use shared::MoveOwner;
 use shared::api::ListQuery;
-use shared::blob::CreateBlob;
+use shared::blob::{CreateBlob, FileType as BlobFileType};
 use shared::collection::{
     Collection, CreateCollection, PatchCollection, TransferCollectionSong,
     TransferCollectionSongResult,
@@ -19,9 +19,10 @@ use crate::resources::blob::service::BlobServiceHandle;
 use crate::resources::common::{
     player_from_song_links, read_teams_for_query, resolve_owner_team, song_thing,
 };
+use crate::resources::profile_picture::ProfilePictureFileType;
+use crate::resources::profile_picture::validation as image_validation;
 use crate::resources::song::LikedSongIds;
 use crate::resources::team::{parse_owner_record_id, thing_record_key};
-use crate::resources::user::profile_picture;
 
 use super::repository::CollectionRepository;
 use super::surreal_repo::SurrealCollectionRepo;
@@ -290,9 +291,9 @@ impl<R: CollectionRepository, L: LikedSongIds> CollectionService<R, L> {
         if body.len() > max_bytes {
             return Err(AppError::invalid_request("cover image exceeds size limit"));
         }
-        let file_type = profile_picture::file_type_from_content_type(content_type)?;
-        profile_picture::assert_magic_matches_content_type(body, &file_type)?;
-        let (width, height) = profile_picture::avatar_dimensions(body)?;
+        let file_type = image_validation::file_type_from_content_type(content_type)?;
+        image_validation::assert_magic_matches_content_type(body, &file_type)?;
+        let (width, height) = image_validation::avatar_dimensions(body)?;
 
         let current = self.get_collection_for_user(ctx, id).await?;
         let owner_rid = parse_owner_record_id(&current.owner)?;
@@ -307,7 +308,10 @@ impl<R: CollectionRepository, L: LikedSongIds> CollectionService<R, L> {
                 ctx,
                 CreateBlob {
                     owner: Some(current.owner.clone()),
-                    file_type,
+                    file_type: match file_type {
+                        ProfilePictureFileType::Jpeg => BlobFileType::JPEG,
+                        ProfilePictureFileType::Png => BlobFileType::PNG,
+                    },
                     width,
                     height,
                     ocr: String::new(),

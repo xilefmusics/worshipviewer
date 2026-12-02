@@ -73,6 +73,9 @@ pub struct Settings {
 
     pub static_dir: String,
     pub blob_dir: String,
+    /// Directory for profile picture files, separate from blob storage.
+    #[serde(default = "default_profile_picture_dir")]
+    pub profile_picture_dir: String,
     /// Maximum allowed size (in bytes) for binary blob uploads via `PUT /blobs/{id}/data`.
     /// Default: 20 MiB.
     pub blob_upload_max_bytes: usize,
@@ -171,6 +174,7 @@ impl fmt::Debug for Settings {
             .field("gmail_from", &self.gmail_from)
             .field("static_dir", &self.static_dir)
             .field("blob_dir", &self.blob_dir)
+            .field("profile_picture_dir", &self.profile_picture_dir)
             .field("blob_upload_max_bytes", &self.blob_upload_max_bytes)
             .field("avatar_upload_max_bytes", &self.avatar_upload_max_bytes)
             .field("media_staging_dir", &self.media_staging_dir)
@@ -247,6 +251,7 @@ impl Default for Settings {
             gmail_from: String::new(),
             static_dir: "static".into(),
             blob_dir: "blobs".into(),
+            profile_picture_dir: default_profile_picture_dir(),
             blob_upload_max_bytes: 20 * 1024 * 1024,
             avatar_upload_max_bytes: default_avatar_upload_max_bytes(),
             media_staging_dir: default_media_staging_dir(),
@@ -279,6 +284,10 @@ fn default_otp_allow_self_signup() -> bool {
 
 fn default_avatar_upload_max_bytes() -> usize {
     2 * 1024 * 1024
+}
+
+fn default_profile_picture_dir() -> String {
+    "profile-pictures".into()
 }
 
 fn default_media_staging_dir() -> String {
@@ -321,7 +330,7 @@ fn default_media_reconciliation_interval_seconds() -> u64 {
     3600
 }
 
-/// Limits for `PUT /users/me/profile-picture` and OAuth profile image fetches.
+/// Limits for `PUT /profile-pictures/me` and OAuth profile image fetches.
 #[derive(Clone, Copy, Debug)]
 pub struct ProfilePictureLimits {
     pub max_bytes: usize,

@@ -401,6 +401,102 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn profile_picture_migration_backfills_legacy_avatar_metadata() {
+        let address = format!("mem://{}", uuid::Uuid::new_v4());
+        let db = Database::connect(&address, "test", "test", None, None)
+            .await
+            .expect("connect");
+        let migration_path =
+            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/db-migrations"));
+        let legacy_dir = tempfile::tempdir().expect("legacy migration directory");
+        for entry in fs::read_dir(migration_path).expect("read migrations") {
+            let entry = entry.expect("migration entry");
+            if !entry.path().is_file()
+                || entry.file_name() == "20261130130000_profile_picture_resource.surql"
+            {
+                continue;
+            }
+            fs::copy(entry.path(), legacy_dir.path().join(entry.file_name()))
+                .expect("copy legacy migration");
+        }
+        db.migrate(legacy_dir.path().to_str().expect("legacy path"))
+            .await
+            .expect("apply all migrations before profile picture cutover");
+
+        db.db
+            .query(
+                "CREATE user:legacy SET email = 'legacy-picture@test.local', role = 'default';
+                 CREATE team:legacy SET owner = user:legacy, name = 'Personal';
+                 CREATE blob:uploaded SET owner = team:legacy, file_type = 'image/jpeg', width = 64, height = 48;
+                 CREATE blob:oauth SET owner = team:legacy, file_type = 'image/png', width = 32, height = 32;
+                 UPDATE user:legacy SET avatar_blob = blob:uploaded, oauth_avatar_blob = blob:oauth, oauth_picture_url = 'https://lh3.googleusercontent.com/legacy';",
+            )
+            .await
+            .expect("insert legacy profile picture data")
+            .check()
+            .expect("legacy profile picture data");
+
+        let script =
+            include_str!("../../db-migrations/20261130130000_profile_picture_resource.surql");
+        apply_migration(
+            &db.db,
+            "20261130130000_profile_picture_resource.surql",
+            &script_checksum(script),
+            script,
+        )
+        .await
+        .expect("apply profile picture cutover");
+
+        let mut response = db
+            .db
+            .query("SELECT * FROM ONLY profile_picture:legacy;")
+            .await
+            .expect("read migrated profile picture");
+        let picture: Option<serde_json::Value> = response.take(0).expect("decode picture");
+        let picture = picture.expect("migrated picture record");
+        assert_eq!(picture["uploaded_file_key"], "uploaded");
+        assert_eq!(picture["uploaded_content_type"], "image/jpeg");
+        assert_eq!(picture["uploaded_width"], 64);
+        assert_eq!(picture["uploaded_height"], 48);
+        assert_eq!(picture["uploaded_is_legacy"], true);
+        assert_eq!(picture["oauth_file_key"], "oauth");
+        assert_eq!(picture["oauth_content_type"], "image/png");
+        assert_eq!(picture["oauth_width"], 32);
+        assert_eq!(picture["oauth_height"], 32);
+        assert_eq!(picture["oauth_is_legacy"], true);
+        assert_eq!(
+            picture["oauth_picture_url"],
+            "https://lh3.googleusercontent.com/legacy"
+        );
+
+        let mut response = db
+            .db
+            .query(
+                "SELECT has_profile_picture, has_uploaded_profile_picture FROM ONLY user:legacy;",
+            )
+            .await
+            .expect("read migrated user flags");
+        let user: Option<serde_json::Value> = response.take(0).expect("decode user flags");
+        let user = user.expect("legacy user");
+        assert_eq!(user["has_profile_picture"], true);
+        assert_eq!(user["has_uploaded_profile_picture"], true);
+        assert!(user.get("avatar_blob").is_none());
+        assert!(user.get("oauth_avatar_blob").is_none());
+        assert!(user.get("oauth_picture_url").is_none());
+
+        let mut response = db
+            .db
+            .query("SELECT * FROM blob;")
+            .await
+            .expect("read blobs");
+        let blobs: Vec<serde_json::Value> = response.take(0).expect("decode blobs");
+        assert!(
+            blobs.is_empty(),
+            "legacy avatar blob records must be removed"
+        );
+    }
+
+    #[tokio::test]
     async fn media_background_migration_defaults_existing_and_new_records_to_false() {
         #[derive(Debug, Deserialize, SurrealValue)]
         struct BackgroundRow {

@@ -264,7 +264,7 @@ pub enum UsersCommand {
     Metrics {
         id: String,
     },
-    /// Upload profile picture from a file (`PUT .../profile-picture`).
+    /// Upload profile picture from a file (`PUT /profile-pictures/me`).
     ProfilePicturePut {
         file: PathBuf,
         #[arg(long, help = "MIME type (inferred from extension when omitted)")]

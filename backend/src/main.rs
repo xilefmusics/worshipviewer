@@ -22,6 +22,7 @@ use backend::resources::blob::service::BlobServiceHandle;
 use backend::resources::collection::service::CollectionServiceHandle;
 use backend::resources::media::service::MediaServiceHandle;
 use backend::resources::media_asset::service::MediaAssetServiceHandle;
+use backend::resources::profile_picture::ProfilePictureServiceHandle;
 use backend::resources::room::MessageRoomService;
 use backend::resources::setlist::{SetlistService, SurrealSetlistRepo};
 use backend::resources::song::service::SongServiceHandle;
@@ -108,6 +109,11 @@ async fn main() -> AnyResult<()> {
 
     let user_service = UserServiceHandle::build(db.clone());
     let session_service = SessionServiceHandle::build(db.clone());
+    let profile_picture_service = ProfilePictureServiceHandle::build(
+        db.clone(),
+        settings.profile_picture_dir.clone(),
+        settings.blob_dir.clone(),
+    );
 
     if let Some(email) = settings.initial_admin_user_email.as_ref() {
         let (admin, created_initial_admin) = if let Some(user) = user_service
@@ -127,9 +133,8 @@ async fn main() -> AnyResult<()> {
                     email: email.to_owned(),
                     role: UserRole::Admin,
                     created_at: Utc::now(),
-                    oauth_picture_url: None,
-                    oauth_avatar_blob_id: None,
-                    avatar_blob_id: None,
+                    has_profile_picture: false,
+                    has_uploaded_profile_picture: false,
                 })
                 .await
                 .context("failed to create admin user")?;
@@ -175,6 +180,7 @@ async fn main() -> AnyResult<()> {
         api_rate_limit_burst = settings.api_rate_limit_burst,
         blob_upload_max_bytes = settings.blob_upload_max_bytes,
         blob_dir = %settings.blob_dir,
+        profile_picture_dir = %settings.profile_picture_dir,
         production = production,
         static_dir = %static_dir,
         oidc_providers = ?oidc_provider_ids,
@@ -268,6 +274,7 @@ async fn main() -> AnyResult<()> {
             .app_data(db_data.clone())
             .app_data(Data::new(mail_service.clone()))
             .app_data(Data::new(blob_service.clone()))
+            .app_data(Data::new(profile_picture_service.clone()))
             .app_data(profile_picture_limits.clone())
             .app_data(cover_upload_limits.clone())
             .app_data(Data::new(collection_service.clone()))

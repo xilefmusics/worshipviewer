@@ -489,7 +489,7 @@ mod handoff_tests {
             order: RoomMessageOrder { epoch: 2, sequence },
             change: RoomChange::Vote {
                 song: 0,
-                voted: sequence % 2 == 0,
+                voted: sequence.is_multiple_of(2),
             },
         }
     }

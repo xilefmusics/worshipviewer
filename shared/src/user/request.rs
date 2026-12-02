@@ -65,9 +65,8 @@ impl CreateUser {
             email,
             role: self.role,
             created_at: Utc::now(),
-            oauth_picture_url: None,
-            oauth_avatar_blob_id: None,
-            avatar_blob_id: None,
+            has_profile_picture: false,
+            has_uploaded_profile_picture: false,
         })
     }
 }

@@ -20,6 +20,7 @@ pub mod team;
 pub mod media;
 pub mod media_asset;
 pub mod monitoring;
+pub mod profile_picture;
 pub mod room;
 
 pub mod user;

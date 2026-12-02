@@ -371,7 +371,7 @@ function SettingsProfilePictureSection({ user }: { user: User }) {
 
   const uploading = busy === 'upload'
   const removing = busy === 'remove'
-  const hasUploaded = Boolean(user.avatar_blob_id?.trim())
+  const hasUploaded = user.has_uploaded_profile_picture
 
   return (
     <Card>
