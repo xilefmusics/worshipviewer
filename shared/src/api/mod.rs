@@ -216,31 +216,6 @@ impl<C: HttpClient> ApiClient<C> {
             .await
     }
 
-    pub async fn get_current_session_metrics(
-        &self,
-    ) -> Result<HttpAuditMetrics, NetworkClientError> {
-        self.client.get("api/v1/users/me/session/metrics").await
-    }
-
-    pub async fn get_session_for_current_user_metrics(
-        &self,
-        id: &str,
-    ) -> Result<HttpAuditMetrics, NetworkClientError> {
-        self.client
-            .get(&format!("api/v1/users/me/sessions/{id}/metrics"))
-            .await
-    }
-
-    pub async fn get_session_for_user_metrics(
-        &self,
-        user_id: &str,
-        id: &str,
-    ) -> Result<HttpAuditMetrics, NetworkClientError> {
-        self.client
-            .get(&format!("api/v1/users/{user_id}/sessions/{id}/metrics"))
-            .await
-    }
-
     pub async fn list_teams(&self, query: ListQuery) -> Result<Vec<Team>, NetworkClientError> {
         let path = format!("api/v1/teams{}", query.to_query_string());
         self.client.get(&path).await

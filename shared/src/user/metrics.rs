@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 #[allow(unused_imports)]
 use serde_json::json;
 
-/// HTTP request audit aggregates for a user or session (`GET .../metrics`).
+/// HTTP request audit aggregates for a user (`GET .../metrics`).
 #[cfg_attr(feature = "backend", derive(utoipa::ToSchema))]
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[cfg_attr(

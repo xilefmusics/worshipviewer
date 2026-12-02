@@ -296,12 +296,6 @@ pub enum SessionsCommand {
     },
     /// `GET /api/v1/users/me/sessions/current`
     GetCurrentMine,
-    /// `GET /api/v1/users/me/session/metrics`
-    CurrentSessionMetrics,
-    /// `GET /api/v1/users/me/sessions/{id}/metrics`
-    GetMineMetrics {
-        id: String,
-    },
     DeleteMine {
         id: String,
     },
@@ -314,11 +308,6 @@ pub enum SessionsCommand {
         page: PageArgs,
     },
     GetForUser {
-        user_id: String,
-        id: String,
-    },
-    /// `GET /api/v1/users/{user_id}/sessions/{id}/metrics`
-    GetForUserMetrics {
         user_id: String,
         id: String,
     },

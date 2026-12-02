@@ -29,15 +29,6 @@ pub async fn handle_sessions(
             let session = client.get_my_current_session().await?;
             output::print_json(&session, &output)
         }
-        SessionsCommand::CurrentSessionMetrics => {
-            let m = client.get_current_session_metrics().await?;
-            output::print_json(&m, &output)
-        }
-        SessionsCommand::GetMineMetrics { id } => {
-            validate_resource_id(id)?;
-            let m = client.get_session_for_current_user_metrics(id).await?;
-            output::print_json(&m, &output)
-        }
         SessionsCommand::DeleteMine { id } => {
             validate_resource_id(id)?;
             if dry_run {
@@ -79,12 +70,6 @@ pub async fn handle_sessions(
             validate_resource_id(id)?;
             let session = client.get_session_for_user(user_id, id).await?;
             output::print_json(&session, &output)
-        }
-        SessionsCommand::GetForUserMetrics { user_id, id } => {
-            validate_resource_id(user_id)?;
-            validate_resource_id(id)?;
-            let m = client.get_session_for_user_metrics(user_id, id).await?;
-            output::print_json(&m, &output)
         }
         SessionsCommand::DeleteForUser { user_id, id } => {
             validate_resource_id(user_id)?;

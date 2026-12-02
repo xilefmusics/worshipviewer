@@ -116,23 +116,6 @@ export async function fetchSessionsPage(
   return { items: normalizeListJson<SessionBody>(data), total: parseTotalCount(response) }
 }
 
-/** Session HTTP audit aggregates; `null` when metrics are missing (e.g. 404). */
-export async function fetchSessionMetrics(
-  queryClient: QueryClient,
-  args: { id: string; signal?: AbortSignal },
-): Promise<HttpAuditMetrics | null> {
-  const { data, response, error } = await api.GET('/api/v1/users/me/sessions/{id}/metrics', {
-    params: { path: { id: args.id } },
-    signal: args.signal,
-  })
-  if (response.status === 401) return on401(queryClient)
-  if (response.status === 404) return null
-  if (!response.ok) {
-    throw new Error(listErrorMessage(response.status, error))
-  }
-  return (data ?? null) as HttpAuditMetrics | null
-}
-
 /** Credential used for this request; `null` when the API reports no matching session (e.g. 404). */
 export async function fetchCurrentSession(
   queryClient: QueryClient,

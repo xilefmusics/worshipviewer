@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use shared::user::{HttpAuditMetrics, Session};
+use shared::user::Session;
 use tracing::instrument;
 
 use crate::database::Database;
@@ -33,16 +33,6 @@ impl<S: SessionRepository, U: UserRepository> SessionService<S, U> {
     #[instrument(level = "debug", err, skip(self))]
     pub async fn get_session_for_user(&self, id: &str, user_id: &str) -> Result<Session, AppError> {
         self.repo.get_session_for_user(id, user_id).await
-    }
-
-    #[instrument(level = "debug", err, skip(self))]
-    pub async fn get_http_audit_metrics_for_session(
-        &self,
-        session_id: &str,
-    ) -> Result<HttpAuditMetrics, AppError> {
-        self.repo
-            .get_http_audit_metrics_for_session(session_id)
-            .await
     }
 
     #[instrument(level = "debug", err, skip(self, session))]
@@ -171,16 +161,6 @@ mod tests {
                 .find(|s| s.id == id)
                 .cloned()
                 .ok_or_else(|| AppError::NotFound("session not found".into()))
-        }
-
-        async fn get_http_audit_metrics_for_session(
-            &self,
-            _session_id: &str,
-        ) -> Result<HttpAuditMetrics, AppError> {
-            Ok(HttpAuditMetrics {
-                request_count: 0,
-                last_used_at: None,
-            })
         }
 
         async fn get_session_for_user(&self, id: &str, user_id: &str) -> Result<Session, AppError> {
