@@ -413,6 +413,7 @@ mod tests {
             let entry = entry.expect("migration entry");
             if !entry.path().is_file()
                 || entry.file_name() == "20261130130000_profile_picture_resource.surql"
+                || entry.file_name() == "20261202130000_remove_legacy_profile_pictures.surql"
             {
                 continue;
             }
@@ -494,6 +495,43 @@ mod tests {
             blobs.is_empty(),
             "legacy avatar blob records must be removed"
         );
+
+        let cleanup =
+            include_str!("../../db-migrations/20261202130000_remove_legacy_profile_pictures.surql");
+        let cleanup_name = "20261202130000_remove_legacy_profile_pictures.surql";
+        assert!(
+            apply_migration(&db.db, cleanup_name, &script_checksum(cleanup), cleanup)
+                .await
+                .is_err()
+        );
+        let mut response = db
+            .db
+            .query("SELECT * FROM ONLY profile_picture:legacy;")
+            .await
+            .unwrap();
+        let picture: Option<serde_json::Value> = response.take(0).unwrap();
+        assert_eq!(picture.unwrap()["uploaded_is_legacy"], true);
+
+        db.db.query("UPDATE profile_picture:legacy SET uploaded_is_legacy = false, oauth_is_legacy = false;")
+            .await.unwrap().check().unwrap();
+        apply_migration(&db.db, cleanup_name, &script_checksum(cleanup), cleanup)
+            .await
+            .expect("apply cleanup after file migration");
+        let mut response = db
+            .db
+            .query("INFO FOR TABLE profile_picture; SELECT * FROM ONLY profile_picture:legacy;")
+            .await
+            .unwrap();
+        let info: Option<serde_json::Value> = response.take(0).unwrap();
+        let info = info.unwrap();
+        assert!(info["fields"].get("uploaded_is_legacy").is_none());
+        assert!(info["fields"].get("oauth_is_legacy").is_none());
+        let picture: Option<serde_json::Value> = response.take(1).unwrap();
+        let picture = picture.unwrap();
+        assert_eq!(picture["uploaded_file_key"], "uploaded");
+        assert_eq!(picture["oauth_file_key"], "oauth");
+        assert!(picture.get("uploaded_is_legacy").is_none());
+        assert!(picture.get("oauth_is_legacy").is_none());
     }
 
     #[tokio::test]
