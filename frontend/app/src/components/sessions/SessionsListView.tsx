@@ -277,8 +277,7 @@ export function ConnectedDevicesSettings() {
             <AlertDialogCancel>{t('hub.delete.cancel')}</AlertDialogCancel>
             <Button
               type="button"
-              variant="default"
-              className="bg-[var(--color-destructive)] text-[var(--color-destructive-foreground)] hover:opacity-90"
+              variant="destructive"
               disabled={deleteSession.isPending || !online}
               title={!online ? t('hub.createOfflineHint') : undefined}
               onClick={() => {
