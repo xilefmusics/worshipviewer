@@ -130,7 +130,6 @@ fn build_app_with_api_limits(
     let profile_picture_svc = crate::resources::profile_picture::ProfilePictureServiceHandle::build(
         db.clone(),
         test_settings.profile_picture_dir.clone(),
-        blob_dir.clone(),
     );
     let cookie_cfg = Data::new(CookieConfig {
         name: "sso_session".into(),
@@ -208,11 +207,8 @@ mod profile_picture_http {
             .expect("picture viewer");
         let storage_dir = tempfile::tempdir().expect("picture storage directory");
         let profile_dir = storage_dir.path().join("profile-pictures");
-        let blob_dir = storage_dir.path().join("blobs");
         let profile_dir = profile_dir.to_string_lossy().into_owned();
-        let blob_dir = blob_dir.to_string_lossy().into_owned();
-        let pictures =
-            ProfilePictureServiceHandle::build(db.clone(), profile_dir.clone(), blob_dir.clone());
+        let pictures = ProfilePictureServiceHandle::build(db.clone(), profile_dir.clone());
         let expected = b"picture bytes";
         pictures
             .store_uploaded(&owner.id, ProfilePictureFileType::Png, 1, 1, expected)

@@ -49,13 +49,12 @@ impl<R: ProfilePictureRepository, S: ProfilePictureStorage> ProfilePictureServic
             .set_uploaded(user_id, &file_key, file_type.mime(), width, height)
             .await
         {
-            self.storage.delete(&file_key, file_type.mime(), false);
+            self.storage.delete(&file_key, file_type.mime());
             return Err(error);
         }
 
         if let Some(old) = old_asset {
-            self.storage
-                .delete(&old.file_key, &old.content_type, old.legacy);
+            self.storage.delete(&old.file_key, &old.content_type);
         }
         Ok(())
     }
@@ -74,8 +73,7 @@ impl<R: ProfilePictureRepository, S: ProfilePictureStorage> ProfilePictureServic
             .clear_uploaded(user_id, current.oauth_asset().is_some())
             .await?;
         if let Some(old) = old_asset {
-            self.storage
-                .delete(&old.file_key, &old.content_type, old.legacy);
+            self.storage.delete(&old.file_key, &old.content_type);
         }
         Ok(())
     }
@@ -106,13 +104,12 @@ impl<R: ProfilePictureRepository, S: ProfilePictureStorage> ProfilePictureServic
             )
             .await
         {
-            self.storage.delete(&file_key, file_type.mime(), false);
+            self.storage.delete(&file_key, file_type.mime());
             return Err(error);
         }
 
         if let Some(old) = old_asset {
-            self.storage
-                .delete(&old.file_key, &old.content_type, old.legacy);
+            self.storage.delete(&old.file_key, &old.content_type);
         }
         Ok(())
     }
@@ -123,9 +120,7 @@ impl<R: ProfilePictureRepository, S: ProfilePictureStorage> ProfilePictureServic
             .asset_for_user(user_id)
             .await?
             .ok_or_else(|| AppError::NotFound("profile picture not found".into()))?;
-        let bytes = self
-            .storage
-            .read(&asset.file_key, &asset.content_type, asset.legacy)?;
+        let bytes = self.storage.read(&asset.file_key, &asset.content_type)?;
         Ok(ProfilePicture {
             content_type: asset.content_type,
             bytes,
@@ -137,12 +132,10 @@ impl<R: ProfilePictureRepository, S: ProfilePictureStorage> ProfilePictureServic
         self.repo.delete_for_user(user_id).await?;
         if let Some(current) = current {
             if let Some(asset) = current.uploaded_asset() {
-                self.storage
-                    .delete(&asset.file_key, &asset.content_type, asset.legacy);
+                self.storage.delete(&asset.file_key, &asset.content_type);
             }
             if let Some(asset) = current.oauth_asset() {
-                self.storage
-                    .delete(&asset.file_key, &asset.content_type, asset.legacy);
+                self.storage.delete(&asset.file_key, &asset.content_type);
             }
         }
         Ok(())
@@ -151,8 +144,8 @@ impl<R: ProfilePictureRepository, S: ProfilePictureStorage> ProfilePictureServic
 
 pub(crate) trait ProfilePictureStorage: Send + Sync {
     fn write(&self, file_key: &str, content_type: &str, bytes: &[u8]) -> Result<(), AppError>;
-    fn read(&self, file_key: &str, content_type: &str, legacy: bool) -> Result<Vec<u8>, AppError>;
-    fn delete(&self, file_key: &str, content_type: &str, legacy: bool);
+    fn read(&self, file_key: &str, content_type: &str) -> Result<Vec<u8>, AppError>;
+    fn delete(&self, file_key: &str, content_type: &str);
 }
 
 impl ProfilePictureStorage for FsProfilePictureStorage {
@@ -160,12 +153,12 @@ impl ProfilePictureStorage for FsProfilePictureStorage {
         FsProfilePictureStorage::write(self, file_key, content_type, bytes)
     }
 
-    fn read(&self, file_key: &str, content_type: &str, legacy: bool) -> Result<Vec<u8>, AppError> {
-        FsProfilePictureStorage::read(self, file_key, content_type, legacy)
+    fn read(&self, file_key: &str, content_type: &str) -> Result<Vec<u8>, AppError> {
+        FsProfilePictureStorage::read(self, file_key, content_type)
     }
 
-    fn delete(&self, file_key: &str, content_type: &str, legacy: bool) {
-        FsProfilePictureStorage::delete(self, file_key, content_type, legacy)
+    fn delete(&self, file_key: &str, content_type: &str) {
+        FsProfilePictureStorage::delete(self, file_key, content_type)
     }
 }
 
@@ -175,11 +168,11 @@ pub struct ProfilePictureServiceHandle {
 }
 
 impl ProfilePictureServiceHandle {
-    pub fn build(db: Arc<Database>, file_dir: String, legacy_dir: String) -> Self {
+    pub fn build(db: Arc<Database>, file_dir: String) -> Self {
         Self {
             service: ProfilePictureService::new(
                 SurrealProfilePictureRepo::new(db),
-                FsProfilePictureStorage::new(file_dir, legacy_dir),
+                FsProfilePictureStorage::new(file_dir),
             ),
         }
     }
