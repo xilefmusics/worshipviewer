@@ -8,7 +8,7 @@ Worship Viewer persistence spans **SurrealDB** (metadata, ACL, audit), **`BLOB_D
 |-------|----------|-------|
 | Database | SurrealDB namespace/database (`DB_NAMESPACE`, `DB_DATABASE`) | Export via SurrealDB backup tools or vendor snapshot |
 | Blob files | `BLOB_DIR` (default `backend/blobs`) | Must stay consistent with `blob` table rows |
-| Profile picture files | `PROFILE_PICTURE_DIR` (default `backend/profile-pictures`) | Must stay consistent with `profile_picture` table rows; legacy picture files may remain in `BLOB_DIR` until replaced or removed |
+| Profile picture files | `PROFILE_PICTURE_DIR` (default `backend/profile-pictures`) | Must stay consistent with `profile_picture` table rows; legacy picture files are copied on startup; original files may remain in `BLOB_DIR` |
 | Media files | `MEDIA_FINAL_DIR` (default `backend/media-assets`) | Must stay consistent with `media_asset` table rows |
 | Configuration | Secrets manager / env | Not in git; document separately |
 

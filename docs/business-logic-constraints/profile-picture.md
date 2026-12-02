@@ -3,7 +3,7 @@
 ## Static
 
 - Profile-picture metadata is stored in the dedicated **`profile_picture`** table, keyed by its owning **user**. Profile pictures are not blob resources and do not expose blob identifiers.
-- Picture bytes are stored by the profile-picture storage service independently from blob metadata and endpoints. Existing picture files are migrated in place and moved to the dedicated profile-picture directory when replaced.
+- Picture bytes are stored by the profile-picture storage service independently from blob metadata and endpoints. On startup, legacy picture files are copied to the dedicated profile-picture directory and their metadata is updated. Failed copies are retried on the next startup; original files remain in blob storage.
 - The **`user`** response exposes **`has_profile_picture`** and **`has_uploaded_profile_picture`** flags so clients can avoid requesting absent pictures.
 
 ## Endpoints
