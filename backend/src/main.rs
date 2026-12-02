@@ -101,14 +101,6 @@ async fn main() -> AnyResult<()> {
     )?;
     let oidc_clients_arc = Arc::new(oidc_inner);
 
-    backend::resources::profile_picture::migrate_legacy_pictures(
-        db.as_ref(),
-        settings.profile_picture_dir.clone(),
-        settings.blob_dir.clone(),
-    )
-    .await
-    .map_err(|e| anyhow::anyhow!("profile picture migration failed: {e}"))?;
-
     if let Some(scenario) = demodata_scenario {
         demodata::seed(db.as_ref(), scenario)
             .await
@@ -117,11 +109,8 @@ async fn main() -> AnyResult<()> {
 
     let user_service = UserServiceHandle::build(db.clone());
     let session_service = SessionServiceHandle::build(db.clone());
-    let profile_picture_service = ProfilePictureServiceHandle::build(
-        db.clone(),
-        settings.profile_picture_dir.clone(),
-        settings.blob_dir.clone(),
-    );
+    let profile_picture_service =
+        ProfilePictureServiceHandle::build(db.clone(), settings.profile_picture_dir.clone());
 
     if let Some(email) = settings.initial_admin_user_email.as_ref() {
         let (admin, created_initial_admin) = if let Some(user) = user_service

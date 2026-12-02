@@ -52,7 +52,7 @@ impl ProfilePictureRepository for SurrealProfilePictureRepo {
                 "BEGIN TRANSACTION; \
                  UPSERT $picture SET owner = $owner, uploaded_file_key = $file_key, \
                    uploaded_content_type = $content_type, uploaded_width = $width, \
-                   uploaded_height = $height, uploaded_is_legacy = false; \
+                   uploaded_height = $height; \
                  UPDATE $owner SET has_uploaded_profile_picture = true, has_profile_picture = true; \
                  COMMIT TRANSACTION;",
             )
@@ -78,7 +78,7 @@ impl ProfilePictureRepository for SurrealProfilePictureRepo {
             .query(
                 "BEGIN TRANSACTION; \
                  UPDATE $picture SET uploaded_file_key = NONE, uploaded_content_type = NONE, \
-                   uploaded_width = NONE, uploaded_height = NONE, uploaded_is_legacy = false; \
+                   uploaded_width = NONE, uploaded_height = NONE; \
                  UPDATE $owner SET has_uploaded_profile_picture = false, \
                    has_profile_picture = $has_oauth_picture; \
                  COMMIT TRANSACTION;",
@@ -115,7 +115,7 @@ impl ProfilePictureRepository for SurrealProfilePictureRepo {
                 "BEGIN TRANSACTION; \
                  UPSERT $picture SET owner = $owner, oauth_file_key = $file_key, \
                    oauth_content_type = $content_type, oauth_width = $width, oauth_height = $height, \
-                   oauth_is_legacy = false, oauth_picture_url = $picture_url; \
+                   oauth_picture_url = $picture_url; \
                  UPDATE $owner SET has_profile_picture = true; \
                  COMMIT TRANSACTION;",
             )

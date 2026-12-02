@@ -40,14 +40,10 @@ pub(crate) struct ProfilePictureRecord {
     pub uploaded_content_type: Option<String>,
     pub uploaded_width: Option<u32>,
     pub uploaded_height: Option<u32>,
-    #[serde(default)]
-    pub uploaded_is_legacy: bool,
     pub oauth_file_key: Option<String>,
     pub oauth_content_type: Option<String>,
     pub oauth_width: Option<u32>,
     pub oauth_height: Option<u32>,
-    #[serde(default)]
-    pub oauth_is_legacy: bool,
     pub oauth_picture_url: Option<String>,
 }
 
@@ -60,14 +56,12 @@ impl ProfilePictureRecord {
             return Some(ProfilePictureAsset {
                 file_key,
                 content_type,
-                legacy: self.uploaded_is_legacy,
             });
         }
         match (self.oauth_file_key.clone(), self.oauth_content_type.clone()) {
             (Some(file_key), Some(content_type)) => Some(ProfilePictureAsset {
                 file_key,
                 content_type,
-                legacy: self.oauth_is_legacy,
             }),
             _ => None,
         }
@@ -77,7 +71,6 @@ impl ProfilePictureRecord {
         Some(ProfilePictureAsset {
             file_key: self.oauth_file_key.clone()?,
             content_type: self.oauth_content_type.clone()?,
-            legacy: self.oauth_is_legacy,
         })
     }
 
@@ -85,7 +78,6 @@ impl ProfilePictureRecord {
         Some(ProfilePictureAsset {
             file_key: self.uploaded_file_key.clone()?,
             content_type: self.uploaded_content_type.clone()?,
-            legacy: self.uploaded_is_legacy,
         })
     }
 }
@@ -94,7 +86,6 @@ impl ProfilePictureRecord {
 pub(crate) struct ProfilePictureAsset {
     pub file_key: String,
     pub content_type: String,
-    pub legacy: bool,
 }
 
 #[derive(Clone, Debug)]
