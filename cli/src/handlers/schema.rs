@@ -87,10 +87,15 @@ fn map_cli_command_to_openapi_operation(
         ("sessions", "list-mine") => ("get", "/api/v1/users/me/sessions"),
         ("sessions", "get-mine") => ("get", "/api/v1/users/me/sessions/{id}"),
         ("sessions", "get-current-mine") => ("get", "/api/v1/users/me/sessions/current"),
+        ("sessions", "current-session-metrics") => ("get", "/api/v1/users/me/session/metrics"),
+        ("sessions", "get-mine-metrics") => ("get", "/api/v1/users/me/sessions/{id}/metrics"),
         ("sessions", "delete-mine") => ("delete", "/api/v1/users/me/sessions/{id}"),
         ("sessions", "create-for-user") => ("post", "/api/v1/users/{user_id}/sessions"),
         ("sessions", "list-for-user") => ("get", "/api/v1/users/{user_id}/sessions"),
         ("sessions", "get-for-user") => ("get", "/api/v1/users/{user_id}/sessions/{id}"),
+        ("sessions", "get-for-user-metrics") => {
+            ("get", "/api/v1/users/{user_id}/sessions/{id}/metrics")
+        }
         ("sessions", "delete-for-user") => ("delete", "/api/v1/users/{user_id}/sessions/{id}"),
         ("teams", "list") => ("get", "/api/v1/teams"),
         ("teams", "get") => ("get", "/api/v1/teams/{id}"),

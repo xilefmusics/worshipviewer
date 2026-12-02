@@ -18,3 +18,7 @@ export const sessionsCurrentCredentialKey = [...sessionsListRootKey, 'current'] 
 export function sessionsListKey(q: string) {
   return [...sessionsListRootKey, q] as const
 }
+
+export function sessionMetricsKey(sessionId: string) {
+  return [...sessionsListRootKey, 'metrics', sessionId] as const
+}

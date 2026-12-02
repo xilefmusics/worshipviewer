@@ -21,9 +21,10 @@ import { useHubScrollContainerRef } from '@/context/HubScrollContainerContext'
 import { useCurrentSessionCredential } from '@/hooks/useCurrentSessionCredential'
 import { useOnline } from '@/hooks/use-online'
 import { useSessionsList } from '@/hooks/useSessionsList'
+import { useSessionsMetrics } from '@/hooks/useSessionsMetrics'
 import { observeElementIntersection } from '@/lib/browser-apis'
 import { readSsoSessionIdFromDocumentCookie } from '@/lib/sso-session-cookie'
-import { sessionsListRootKey } from '@/lib/teams-sessions-keys'
+import { sessionMetricsKey, sessionsListRootKey } from '@/lib/teams-sessions-keys'
 
 export function ConnectedDevicesSettings() {
   const { t } = useTranslation()
@@ -52,6 +53,8 @@ export function ConnectedDevicesSettings() {
     [data?.pages],
   )
 
+  const sessionIds = useMemo(() => items.map((s) => s.id), [items])
+  const metricsBySessionId = useSessionsMetrics(sessionIds)
 
   const cookieSessionId = useMemo(() => readSsoSessionIdFromDocumentCookie(), [])
   const resolvedCurrentSessionId =
@@ -74,8 +77,9 @@ export function ConnectedDevicesSettings() {
         throw new Error(problemMessageFromBody(error, t('sessions.disconnectFailed')))
       }
     },
-    onSuccess: () => {
+    onSuccess: (_data, revokedId) => {
       void queryClient.invalidateQueries({ queryKey: sessionsListRootKey })
+      queryClient.removeQueries({ queryKey: sessionMetricsKey(revokedId) })
       setRevokeTarget(null)
     },
   })
@@ -171,6 +175,7 @@ export function ConnectedDevicesSettings() {
             {items.map((s) => {
               const isThisDevice =
                 resolvedCurrentSessionId !== null && s.id === resolvedCurrentSessionId
+              const metricSlot = metricsBySessionId[s.id]
               const deviceType = s.client_info?.device_type
               const deviceTitle = deviceType
                 ? t(`sessions.deviceType.${deviceType}`)
@@ -203,6 +208,19 @@ export function ConnectedDevicesSettings() {
                   </p>
                   <p className="text-xs text-[var(--color-muted-foreground)]">
                     {t('sessions.expires', { when: new Date(s.expires_at).toLocaleString() })}
+                  </p>
+                  <p className="text-xs text-[var(--color-muted-foreground)]">
+                    {metricSlot?.isPending ? (
+                      t('common.load')
+                    ) : metricSlot?.isError ? (
+                      t('sessions.lastUsedUnavailable')
+                    ) : metricSlot?.metrics?.last_used_at ? (
+                      t('sessions.lastUsed', {
+                        when: new Date(metricSlot.metrics.last_used_at).toLocaleString(),
+                      })
+                    ) : (
+                      t('sessions.lastUsedNever')
+                    )}
                   </p>
                 </div>
                 <Button

@@ -51,7 +51,7 @@ capability is disabled by default with `IMPERSONATION_ENABLED=false`.
 ## Sessions, audit, and UI
 
 - **BLC-IMP-011:** Subject session listing and revocation remain subject-scoped.
-  The current-session endpoint does not expose the
+  Current-session and current-session-metrics endpoints do not expose the
   actor's primary credential or falsely present it as a subject-owned session.
 - **BLC-IMP-012:** Each impersonated HTTP audit row retains the effective
   subject in `user_id` and links the actor and impersonation record separately.

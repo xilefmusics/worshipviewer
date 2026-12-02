@@ -80,6 +80,14 @@ vi.mock('@/hooks/useSessionsList', () => ({
   }),
 }))
 
+vi.mock('@/hooks/useSessionsMetrics', () => ({
+  useSessionsMetrics: (ids: string[]) => Object.fromEntries(ids.map((id) => [id, {
+    isPending: false,
+    isError: false,
+    metrics: { last_used_at: null },
+  }])),
+}))
+
 vi.mock('@/context/HubScrollContainerContext', () => ({
   useHubScrollContainerRef: () => ({ current: null }),
 }))

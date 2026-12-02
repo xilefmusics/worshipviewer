@@ -20,7 +20,7 @@ See [`backend/src/observability.rs`](../backend/src/observability.rs):
 
 - Do **not** log raw session bearer tokens, impersonation credentials, or OTP codes. Use server record ids or hashed/truncated identifiers in audit spans.
 - Hash or omit raw email addresses in debug spans (see `MailService` and startup banner).
-- HTTP audit rows link to users; deleting users clears those links (**BLC-MON-003**).
+- HTTP audit rows link to user/session records; deleting users clears user links while historical session links remain (**BLC-MON-003**).
 
 ## 4. Startup line
 

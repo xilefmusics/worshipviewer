@@ -1,3 +1,2 @@
--- Stop rewriting historical audit rows when a session is deleted.
--- Keep the legacy field and index until a separately managed cleanup.
+-- Preserve audit session links when a session is deleted to avoid rewriting its history.
 REMOVE EVENT IF EXISTS http_request_audit_session_clear ON session;
