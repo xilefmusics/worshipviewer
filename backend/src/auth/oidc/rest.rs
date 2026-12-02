@@ -341,11 +341,7 @@ async fn callback(
     let session = match session_svc
         .create_session(
             Session::new(user.clone(), cookie_cfg.session_ttl_seconds as i64).with_client_info(
-                crate::client_info::from_user_agent(
-                    req.headers()
-                        .get(header::USER_AGENT)
-                        .and_then(|value| value.to_str().ok()),
-                ),
+                crate::client_info::from_request(&req, native_login.is_some()),
             ),
         )
         .await

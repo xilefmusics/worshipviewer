@@ -152,13 +152,8 @@ pub(crate) async fn otp_verify(
 
     let session = match session_svc
         .create_session(
-            Session::new(user.clone(), cookie_cfg.session_ttl_seconds as i64).with_client_info(
-                crate::client_info::from_user_agent(
-                    req.headers()
-                        .get(actix_web::http::header::USER_AGENT)
-                        .and_then(|value| value.to_str().ok()),
-                ),
-            ),
+            Session::new(user.clone(), cookie_cfg.session_ttl_seconds as i64)
+                .with_client_info(crate::client_info::from_request(&req, false)),
         )
         .await
     {

@@ -14,6 +14,13 @@ import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { buildAuthLoginRedirectParam, sanitizeAppRedirect } from '@/lib/returnTo'
 
+function setLoginClientHint(nativeApp: boolean) {
+  const ipad = /iPad/i.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  const hint = nativeApp ? (ipad ? 'native-ipad' : 'native') : (ipad ? 'ipad' : 'browser')
+  document.cookie = `wv_login_client=${hint}; Path=/auth; Max-Age=600; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`
+}
+
 export const Route = createFileRoute('/login')({
   validateSearch: (search: Record<string, unknown>) => ({
     return_to: typeof search.return_to === 'string' ? search.return_to : undefined,
@@ -121,6 +128,7 @@ function LoginPage() {
 
   const verifyOtp = useMutation({
     mutationFn: async (payload: { email: string; code: string }) => {
+      setLoginClientHint(nativeApp)
       const { error, response } = await api.POST('/auth/otp/verify', {
         body: { email: payload.email, code: payload.code },
       })
@@ -136,6 +144,7 @@ function LoginPage() {
 
   async function startOAuth() {
     setOtpError(null)
+    setLoginClientHint(nativeApp)
     if (nativeApp) {
       setOauthPending(true)
       try {
