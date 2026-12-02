@@ -102,11 +102,33 @@ beforeEach(() => {
 })
 
 describe('ConnectedDevicesSettings', () => {
+  it('displays saved native and iOS information for another session', () => {
+    sessions[1]!.client_info = { browser: 'Native', operating_system: 'iOS', device_type: 'tablet' }
+    try {
+      render(<ConnectedDevicesSettings />)
+      expect(screen.getByText('sessions.browser: about.nativePlatform')).toBeInTheDocument()
+      expect(screen.getByText('sessions.operatingSystem: about.operatingSystems.ios')).toBeInTheDocument()
+      expect(screen.getByText('sessions.clientOnOs:{"client":"sessions.nativeApp","os":"about.operatingSystems.ios"}')).toBeInTheDocument()
+    } finally {
+      sessions[1]!.client_info = null
+    }
+  })
+
+  it('uses the available device type when client details are missing', () => {
+    sessions[1]!.client_info = { browser: '', operating_system: '', device_type: 'tablet' }
+    try {
+      render(<ConnectedDevicesSettings />)
+      expect(screen.getByText('sessions.deviceType.tablet')).toBeInTheDocument()
+    } finally {
+      sessions[1]!.client_info = null
+    }
+  })
   it('shows parsed device details, session duration, current device, and legacy fallback', () => {
     render(<ConnectedDevicesSettings />)
 
     expect(screen.getByText('sessions.connectedDevicesTitle')).toBeInTheDocument()
-    expect(screen.getByText('sessions.deviceType.desktop')).toBeInTheDocument()
+    expect(screen.getByText('sessions.clientOnOs:{"client":"Firefox","os":"Linux"}')).toBeInTheDocument()
+    expect(screen.getByText('sessions.deviceType.unknown')).toBeInTheDocument()
     expect(screen.getByText('sessions.thisDevice')).toBeInTheDocument()
     const browser = screen.getByText('sessions.browser: Firefox')
     const operatingSystem = screen.getByText('sessions.operatingSystem: Linux')

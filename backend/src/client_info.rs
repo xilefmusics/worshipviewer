@@ -2,6 +2,32 @@
 
 use shared::user::{SessionClientInfo, SessionDeviceType};
 
+/// Combine low-detail client hints with the sign-in user agent. Hints are untrusted
+/// display metadata, never used for authentication or authorization.
+pub fn from_request(req: &actix_web::HttpRequest, native_login: bool) -> Option<SessionClientInfo> {
+    let user_agent = req
+        .headers()
+        .get(actix_web::http::header::USER_AGENT)
+        .and_then(|value| value.to_str().ok());
+    let hint = req
+        .cookie("wv_login_client")
+        .map(|cookie| cookie.value().to_owned());
+    let mut info = from_user_agent(user_agent).unwrap_or(SessionClientInfo {
+        browser: None,
+        operating_system: None,
+        device_type: None,
+    });
+    if matches!(hint.as_deref(), Some("ipad" | "native-ipad")) && !native_login {
+        info.operating_system = Some("iOS".into());
+        info.device_type = Some(SessionDeviceType::Tablet);
+    }
+    if native_login || matches!(hint.as_deref(), Some("native" | "native-ipad")) {
+        info.browser = Some("Native".into());
+    }
+    (info.browser.is_some() || info.operating_system.is_some() || info.device_type.is_some())
+        .then_some(info)
+}
+
 /// Parse the browser-supplied User-Agent into readable, low-detail session metadata.
 /// The raw value is intentionally not retained.
 pub fn from_user_agent(user_agent: Option<&str>) -> Option<SessionClientInfo> {
@@ -74,8 +100,21 @@ pub fn from_user_agent(user_agent: Option<&str>) -> Option<SessionClientInfo> {
 
 #[cfg(test)]
 mod tests {
-    use super::from_user_agent;
+    use super::{from_request, from_user_agent};
     use shared::user::SessionDeviceType;
+
+    #[test]
+    fn native_oidc_is_not_mistaken_for_the_system_browser() {
+        let req = actix_web::test::TestRequest::default()
+            .insert_header((
+                "User-Agent",
+                "Mozilla/5.0 (Windows NT 10.0) Chrome/130.0 Safari/537.36",
+            ))
+            .to_http_request();
+        let info = from_request(&req, true).unwrap();
+        assert_eq!(info.browser.as_deref(), Some("Native"));
+        assert_eq!(info.operating_system.as_deref(), Some("Windows"));
+    }
 
     #[test]
     fn classifies_desktop_browser_os_and_device() {
