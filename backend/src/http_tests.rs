@@ -2527,9 +2527,9 @@ mod monitoring_http {
         assert_eq!(s.as_deref(), Some(token.as_str()));
     }
 
-    /// BLC-MON-003: deleting a session clears `session` on existing audit rows (row kept).
+    /// Session deletion preserves historical links without keeping the credential valid.
     #[actix_web::test]
-    async fn blc_mon_003_delete_session_clears_session_link() {
+    async fn blc_mon_003_delete_session_preserves_session_link() {
         let db = test_db().await.unwrap();
         let user = create_user(&db, "mon-sess-del@test.local").await.unwrap();
         let token = create_session_token(&db, user.clone()).await.unwrap();
@@ -2547,6 +2547,23 @@ mod monitoring_http {
             .to_string();
         wait_audit_row(&db, &rid).await;
 
+        let (_, session_link) = audit_links_for_request(&db, &rid).await;
+        assert_eq!(session_link.as_deref(), Some(token.as_str()));
+
+        // Simulate upgrading a database with the original cleanup event.
+        db.db.query("DEFINE EVENT OVERWRITE http_request_audit_session_clear ON session WHEN $event = 'DELETE' THEN (UPDATE http_request_audit SET session = NONE WHERE session = $before.id);")
+            .await.unwrap().check().unwrap();
+        db.db
+            .query(include_str!(
+                "../db-migrations/20261202120000_remove_audit_session_cleanup.surql"
+            ))
+            .await
+            .unwrap()
+            .check()
+            .unwrap();
+        let (_, session_link) = audit_links_for_request(&db, &rid).await;
+        assert_eq!(session_link.as_deref(), Some(token.as_str()));
+
         let del = test::TestRequest::delete()
             .uri(&format!("/api/v1/users/me/sessions/{}", token))
             .insert_header(("Authorization", format!("Bearer {token}")))
@@ -2556,15 +2573,16 @@ mod monitoring_http {
 
         let (u, s) = audit_links_for_request(&db, &rid).await;
         assert_eq!(u.as_deref(), Some(user.id.as_str()));
-        assert!(
-            s.is_none(),
-            "session link should clear after session delete"
-        );
+        assert_eq!(s.as_deref(), Some(token.as_str()));
+        let req = test::TestRequest::get()
+            .uri("/api/v1/users/me")
+            .insert_header(("Authorization", format!("Bearer {token}")));
+        assert_eq!(call_status!(app, req), StatusCode::UNAUTHORIZED);
     }
 
-    /// BLC-MON-003: deleting a user clears `user` (and session) on existing audit rows (row kept).
+    /// BLC-MON-003: deleting a user clears user links but preserves historical session links.
     #[actix_web::test]
-    async fn blc_mon_003_delete_user_clears_user_and_session_links() {
+    async fn blc_mon_003_delete_user_clears_user_link() {
         let db = test_db().await.unwrap();
         let target = create_user(&db, "mon-user-del@test.local").await.unwrap();
         let target_token = create_session_token(&db, target.clone()).await.unwrap();
@@ -2591,10 +2609,8 @@ mod monitoring_http {
         assert_eq!(del_resp.status(), StatusCode::NO_CONTENT);
 
         let (u, s) = audit_links_for_request(&db, &rid).await;
-        assert!(
-            u.is_none() && s.is_none(),
-            "user/session links cleared after user delete"
-        );
+        assert!(u.is_none(), "user link cleared after user delete");
+        assert_eq!(s.as_deref(), Some(target_token.as_str()));
     }
 
     /// GET /monitoring/metrics: non-admin receives 403.
