@@ -145,7 +145,7 @@ jobs:
           projectPath: frontend/app
           tagName: ${{ github.ref_name }}
           releaseName: Worship Viewer ${{ github.ref_name }}
-          releaseBody: Installers for macOS, Windows, and Linux. See the desktop installation guide for setup details.
+          releaseBody: Installers for macOS, Windows, and Linux, plus CLI downloads for macOS, Windows, and Linux. See the desktop installation guide for setup details.
           releaseDraft: false
           prerelease: false
           args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
@@ -165,7 +165,71 @@ jobs:
           projectPath: frontend/app
           tagName: ${{ github.ref_name }}
           releaseName: Worship Viewer ${{ github.ref_name }}
-          releaseBody: Installers for macOS, Windows, and Linux. See the desktop installation guide for setup details.
+          releaseBody: Installers for macOS, Windows, and Linux, plus CLI downloads for macOS, Windows, and Linux. See the desktop installation guide for setup details.
           releaseDraft: false
           prerelease: false
           args: --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+
+  publish-cli:
+    name: Build CLI (${{ matrix.target }})
+    needs: publish-desktop
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-latest
+            target: aarch64-apple-darwin
+            archive: tar.gz
+          - platform: macos-latest
+            target: x86_64-apple-darwin
+            archive: tar.gz
+          - platform: windows-latest
+            target: x86_64-pc-windows-msvc
+            archive: zip
+          - platform: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            archive: tar.gz
+    runs-on: ${{ matrix.platform }}
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: cli
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: 1.98.1
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: cli -> target
+          shared-key: wv-cli-release-${{ matrix.target }}
+
+      - name: Build CLI
+        run: cargo build --locked --release --target ${{ matrix.target }}
+
+      - name: Package CLI archive
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          archive="worshipviewer-cli_${GITHUB_REF_NAME}_${{ matrix.target }}.tar.gz"
+          tar -czf "$archive" -C "target/${{ matrix.target }}/release" worshipviewer
+
+      - name: Package Windows CLI archive
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $archive = "worshipviewer-cli_${{ github.ref_name }}_${{ matrix.target }}.zip"
+          Compress-Archive -Path "target/${{ matrix.target }}/release/worshipviewer.exe" -DestinationPath $archive -Force
+
+      - name: Upload CLI archive to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: cli/worshipviewer-cli_${{ github.ref_name }}_${{ matrix.target }}.${{ matrix.archive }}
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

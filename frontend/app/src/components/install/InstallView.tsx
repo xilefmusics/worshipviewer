@@ -27,6 +27,10 @@ function installerDownload(installer: DesktopInstaller, label: string) {
   )
 }
 
+function isCliArchive(installer: DesktopInstaller) {
+  return installer.format === 'cli_tar_gz' || installer.format === 'cli_zip'
+}
+
 function catalogInstallerLabel(
   installer: DesktopInstaller,
   t: ReturnType<typeof useTranslation>['t'],
@@ -42,6 +46,10 @@ function catalogInstallerLabel(
       : installer.architecture === 'x64' || installer.architecture === 'amd64'
         ? t('install.archX64')
         : installer.architecture
+  if (installer.format === 'cli_tar_gz' || installer.format === 'cli_zip') {
+    const format = installer.format === 'cli_zip' ? '.zip' : '.tar.gz'
+    return t('install.catalogCli', { platform, architecture, format })
+  }
   const format = {
     dmg: 'DMG',
     nsis: 'NSIS',
@@ -79,12 +87,14 @@ export function InstallView() {
       return status === 'ready' || status === 'unavailable' ? false : 1_500
     },
   })
-  const availableInstallers = manifest?.installers ?? []
+  const availableInstallers = (manifest?.installers ?? []).filter(
+    (installer) => !isCliArchive(installer),
+  )
   const platformInstallers = platform
     ? availableInstallers.filter((installer) => installer.platform === platform)
     : []
   const catalogQuery = useQuery({
-    queryKey: catalogQueryKey,
+    queryKey: [...catalogQueryKey, manifest?.status],
     queryFn: fetchDesktopInstallerCatalog,
     enabled:
       showCatalog || (manifest?.status !== 'checking' && platformInstallers.length === 0),
@@ -96,7 +106,7 @@ export function InstallView() {
     catalog?.releases.find((release) => release.version === catalog.current_version) ??
     catalog?.releases[0]
   const latestPlatformInstallers = latestRelease?.installers.filter(
-    (installer) => installer.platform === platform,
+    (installer) => installer.platform === platform && !isCliArchive(installer),
   ) ?? []
   const usingLatestRelease =
     platformInstallers.length === 0 && latestPlatformInstallers.length > 0

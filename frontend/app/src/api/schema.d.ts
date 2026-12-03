@@ -1615,9 +1615,9 @@ export interface components {
             email: string;
             role?: components["schemas"]["Role"];
         };
-        /** @description One installer that the running server has downloaded and can serve. */
+        /** @description One desktop installer or CLI archive that the running server has downloaded and can serve. */
         DesktopInstaller: {
-            /** @description Tauri architecture suffix, such as `aarch64`, `x64`, or `amd64`. */
+            /** @description Architecture suffix, such as `aarch64`, `x64`, or `amd64`. */
             architecture: string;
             /** @description Download URL for this installer, either same-origin or a GitHub release asset. */
             download_url: string;
@@ -1628,28 +1628,28 @@ export interface components {
             id: string;
             platform: components["schemas"]["DesktopInstallerPlatform"];
         };
-        /** @description Installer releases available for manual selection on the install page. */
+        /** @description Releases available for manual selection on the install page. */
         DesktopInstallerCatalog: {
             current_version: string;
             releases: components["schemas"]["DesktopInstallerRelease"][];
         };
         /**
-         * @description Installer package format published by the desktop release workflow.
+         * @description Package or archive format published for desktop or CLI releases.
          * @enum {string}
          */
-        DesktopInstallerFormat: "dmg" | "nsis" | "deb" | "appimage";
-        /** @description Installers successfully cached for the frontend's exact release version. */
+        DesktopInstallerFormat: "dmg" | "nsis" | "deb" | "appimage" | "cli_tar_gz" | "cli_zip";
+        /** @description Downloads successfully cached for the running app's exact release version. */
         DesktopInstallerManifest: {
             installers: components["schemas"]["DesktopInstaller"][];
             status: components["schemas"]["DesktopInstallerStatus"];
             version: string;
         };
         /**
-         * @description Operating system for a published Tauri installer.
+         * @description Operating system for a published desktop installer or CLI archive.
          * @enum {string}
          */
         DesktopInstallerPlatform: "macos" | "windows" | "linux";
-        /** @description A GitHub release and its supported Tauri installer assets. */
+        /** @description A GitHub release and its supported desktop installer and CLI archive assets. */
         DesktopInstallerRelease: {
             installers: components["schemas"]["DesktopInstaller"][];
             version: string;
@@ -4522,7 +4522,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Published desktop releases and their available installer assets */
+            /** @description Published releases and their available desktop installer and CLI assets */
             200: {
                 headers: {
                     [name: string]: unknown;

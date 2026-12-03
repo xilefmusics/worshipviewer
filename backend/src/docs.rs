@@ -440,7 +440,7 @@ fn populate_operation_response_descriptions(operation: &mut Operation) {
     ),
     tags(
         (name = "About", description = "Public server build and environment metadata (`GET /api/v1/about`)."),
-        (name = "Installers", description = "Persistent native installers and published desktop release catalog."),
+        (name = "Installers", description = "Persistent desktop installers and CLI archives from published releases."),
         (name = "Auth", description = "OAuth/OIDC login, OTP email codes, and logout. Session cookies are set on successful auth (see authentication BLC)."),
         (name = "MCP OAuth", description = "OAuth authorization, consent, token, and connected-grant routes for the remote MCP server."),
         (name = "MCP", description = "AI-focused Model Context Protocol read and library editing tools at `/mcp`, protected by scoped OAuth bearer tokens."),

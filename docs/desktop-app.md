@@ -4,9 +4,9 @@ The desktop app is a native Tauri shell around the hosted Worship Viewer service
 
 ## Install
 
-The web app's **Install app** page offers the PWA and, when available for your platform, the native installer matching the running web app version. Expand **Other versions and platforms** to download installers for other supported platforms or earlier releases.
+The web app's **Install app** page offers the PWA and, when available for your platform, the native installer matching the running web app version. Expand **Other versions and platforms** to download CLI archives, installers for other supported platforms, or earlier releases.
 
-The backend stores its current release installers in `INSTALLER_CACHE_DIR` (defaults to `/app/installer-cache` in Docker and `installer-cache` in the server working directory otherwise). Mount persistent storage at that path if you want cache files to survive container replacement. Earlier release downloads go directly to GitHub.
+The backend stores its current release installers and CLI archives in `INSTALLER_CACHE_DIR` (defaults to `/app/installer-cache` in Docker and `installer-cache` in the server working directory otherwise). Mount persistent storage at that path if you want cache files to survive container replacement. Earlier release downloads go directly to GitHub.
 
 Download the latest installer from the [Worship Viewer GitHub releases](https://github.com/xilefmusics/worshipviewer/releases/latest):
 
@@ -44,7 +44,7 @@ To build an installer locally:
 pnpm --filter app tauri:build
 ```
 
-The release workflow builds `.dmg` files for Apple Silicon and Intel Macs, an NSIS installer for Windows x64, and `.deb` plus AppImage packages for Linux x64. It runs for plain semantic version tags such as `0.17.0`. macOS signing and notarization use the `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD`, and `APPLE_TEAM_ID` repository secrets. Windows signing uses `WINDOWS_CERTIFICATE` (base64 PFX) and `WINDOWS_CERTIFICATE_PASSWORD`. When those credentials are not configured, the corresponding platform build is unsigned.
+The release workflow builds `.dmg` files for Apple Silicon and Intel Macs, an NSIS installer for Windows x64, `.deb` plus AppImage packages for Linux x64, and CLI archives for macOS ARM64 and x64, Windows x64, and Linux x64. It runs for plain semantic version tags such as `0.17.0`. macOS signing and notarization use the `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD`, and `APPLE_TEAM_ID` repository secrets. Windows signing uses `WINDOWS_CERTIFICATE` (base64 PFX) and `WINDOWS_CERTIFICATE_PASSWORD`. When those credentials are not configured, the corresponding platform build is unsigned.
 
 ## Presentation outputs
 

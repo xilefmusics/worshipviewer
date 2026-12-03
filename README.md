@@ -262,8 +262,9 @@ You can talk to the Worship Viewer REST API from the terminal with the AI-orient
 
 ### Installation
 
-- **Prerequisite:** a recent Rust toolchain (see [Install prerequisites](#install-prerequisites)).
-- From the repository root:
+Prebuilt CLI archives for macOS ARM64 and x64, Windows x64, and Linux x64 are available in the app under **Install app → Other versions and platforms** and on the [GitHub releases page](https://github.com/xilefmusics/worshipviewer/releases). Extract the archive and place the `worshipviewer` binary (`worshipviewer.exe` on Windows) on your `PATH`.
+
+To build the CLI from source, install a recent Rust toolchain (see [Install prerequisites](#install-prerequisites)) and run from the repository root:
 
 ```bash
 cargo install --path cli
