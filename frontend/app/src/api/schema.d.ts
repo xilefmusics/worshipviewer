@@ -1157,6 +1157,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/cli/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["cli_authorize"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/cli/exchange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["exchange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/cli/requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_authorization_request"];
+        put?: never;
+        post: operations["decide_authorization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/impersonation/current": {
         parameters: {
             query?: never;
@@ -1420,6 +1468,28 @@ export interface components {
             root_spelling_hint: components["schemas"]["RootSpellingHint"];
             /** @description Extensions and figures after the quality (e.g. `7`, `add9`, `sus4`). */
             var: string;
+        };
+        CliConsentDecision: {
+            allow: boolean;
+        };
+        CliExchangeRequest: {
+            /** @description Short-lived, single-use authorization code returned to the local callback. */
+            code: string;
+            /** @description Original CLI-generated PKCE verifier. */
+            code_verifier: string;
+            /** @description Original loopback callback URI. */
+            redirect_uri: string;
+            /** @description Original CLI-generated state value. */
+            state: string;
+        };
+        CliTokenResponse: {
+            /** @description Opaque server-side session identifier. Treat as a secret bearer credential. */
+            access_token: string;
+            /** Format: date-time */
+            expires_at: string;
+            /** Format: int64 */
+            expires_in: number;
+            token_type: string;
         };
         /**
          * @example {
@@ -9772,6 +9842,191 @@ export interface operations {
             };
             /** @description OIDC provider or database error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cli_authorize: {
+        parameters: {
+            query: {
+                /** @description Ephemeral loopback callback URI bound to the authorization code. */
+                redirect_uri: string;
+                /** @description Random CLI-generated value returned unchanged through the loopback callback. */
+                state: string;
+                /** @description Base64url S256 challenge for the CLI-generated PKCE verifier. */
+                code_challenge: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirects to the browser consent page; login is requested first when needed */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid PKCE or loopback callback parameters */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Rate limit exceeded; slow down and retry */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    exchange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CliExchangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Exchanges a valid code for a 12-hour bearer session */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CliTokenResponse"];
+                };
+            };
+            /** @description Malformed code exchange request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authorization code invalid, expired, mismatched, or already used */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Rate limit exceeded; slow down and retry */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_authorization_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Short-lived CLI authorization request */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description CLI access awaiting approval */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Worship Viewer browser session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authorization request expired or not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    decide_authorization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Short-lived CLI authorization request */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CliConsentDecision"];
+            };
+        };
+        responses: {
+            /** @description Redirect destination for the loopback callback */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Worship Viewer browser session required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Cross-origin consent rejected */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authorization request expired or already used */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

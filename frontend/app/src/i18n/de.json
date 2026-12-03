@@ -44,6 +44,15 @@
     "allow": "Zugriff erlauben",
     "actionFailed": "Die Anfrage konnte nicht abgeschlossen werden. Lade die Seite neu und versuche es erneut."
   },
+  "cliConsent": {
+    "title": "Worship Viewer CLI verbinden?",
+    "description": "Prüfe den Zugriff, den die Kommandozeilen-App anfordert.",
+    "loadFailed": "Diese Autorisierungsanfrage ist abgelaufen oder konnte nicht geladen werden.",
+    "access": "Die CLI kann 12 Stunden lang Inhalte lesen und ändern, auf die dein Konto Zugriff hat, und alle Verwaltungsfunktionen verwenden, die dir zur Verfügung stehen.",
+    "allow": "CLI-Zugriff erlauben",
+    "deny": "Abbrechen",
+    "actionFailed": "Die Anfrage konnte nicht abgeschlossen werden. Lade die Seite neu und versuche es erneut."
+  },
   "home": {
     "stubTitle": "Willkommen",
     "stubBody": "Du bist angemeldet. Die Bibliothekslisten kommen im nächsten Meilenstein.",

@@ -54,8 +54,8 @@ Structured audit lines use **`audit = true`** and a stable **`event`** name (`au
 
 | `event` | Typical trigger |
 |---------|-----------------|
-| `audit.auth.login.success` | OIDC or OTP login success |
-| `audit.auth.login.failure` | Failed OTP / OIDC |
+| `audit.auth.login.success` | OIDC, OTP, or CLI login success |
+| `audit.auth.login.failure` | Failed OTP, OIDC, or CLI authorization |
 | `audit.auth.logout` | Session revoked |
 | `audit.auth.rate_limit` | Auth endpoint 429 |
 | `audit.api.rate_limit` | `/api/v1` 429 |

@@ -211,6 +211,70 @@
         ],
         "type": "object"
       },
+      "CliConsentDecision": {
+        "properties": {
+          "allow": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "allow"
+        ],
+        "type": "object"
+      },
+      "CliExchangeRequest": {
+        "properties": {
+          "code": {
+            "description": "Short-lived, single-use authorization code returned to the local callback.",
+            "type": "string"
+          },
+          "code_verifier": {
+            "description": "Original CLI-generated PKCE verifier.",
+            "type": "string"
+          },
+          "redirect_uri": {
+            "description": "Original loopback callback URI.",
+            "type": "string"
+          },
+          "state": {
+            "description": "Original CLI-generated state value.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "state",
+          "code_verifier",
+          "redirect_uri"
+        ],
+        "type": "object"
+      },
+      "CliTokenResponse": {
+        "properties": {
+          "access_token": {
+            "description": "Opaque server-side session identifier. Treat as a secret bearer credential.",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "expires_in": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "token_type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token",
+          "token_type",
+          "expires_in",
+          "expires_at"
+        ],
+        "type": "object"
+      },
       "Collection": {
         "example": {
           "cover": "",
@@ -14065,6 +14129,244 @@
             "description": "OIDC provider or database error"
           }
         },
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/auth/cli/authorize": {
+      "get": {
+        "operationId": "cli_authorize",
+        "parameters": [
+          {
+            "description": "Ephemeral loopback callback URI bound to the authorization code.",
+            "in": "query",
+            "name": "redirect_uri",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Random CLI-generated value returned unchanged through the loopback callback.",
+            "in": "query",
+            "name": "state",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Base64url S256 challenge for the CLI-generated PKCE verifier.",
+            "in": "query",
+            "name": "code_challenge",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Redirects to the browser consent page; login is requested first when needed"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid PKCE or loopback callback parameters"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; slow down and retry"
+          }
+        },
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/auth/cli/exchange": {
+      "post": {
+        "operationId": "exchange",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CliExchangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliTokenResponse"
+                }
+              }
+            },
+            "description": "Exchanges a valid code for a 12-hour bearer session"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Malformed code exchange request"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Authorization code invalid, expired, mismatched, or already used"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; slow down and retry"
+          }
+        },
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/auth/cli/requests/{request_id}": {
+      "get": {
+        "operationId": "get_authorization_request",
+        "parameters": [
+          {
+            "description": "Short-lived CLI authorization request",
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CLI access awaiting approval"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Worship Viewer browser session required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Authorization request expired or not found"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
+        "tags": [
+          "Auth"
+        ]
+      },
+      "post": {
+        "operationId": "decide_authorization",
+        "parameters": [
+          {
+            "description": "Short-lived CLI authorization request",
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CliConsentDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Redirect destination for the loopback callback"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Worship Viewer browser session required"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Cross-origin consent rejected"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Authorization request expired or already used"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          }
+        ],
         "tags": [
           "Auth"
         ]

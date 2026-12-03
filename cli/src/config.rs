@@ -11,6 +11,8 @@ use dirs::home_dir;
 
 use shared::net::HttpClientConfig;
 
+use crate::credentials;
+
 const DEFAULT_BASE_URL: &str = "http://127.0.0.1:8080";
 
 #[derive(Debug, Clone, Default)]
@@ -101,6 +103,11 @@ pub fn build_http_client_config(
     let timeout = options
         .timeout_secs
         .map(|secs| Duration::from_secs(secs.max(1)));
+    let cached_bearer_token = if options.bearer_token.is_none() && sso_session.is_none() {
+        credentials::load_for_base_url(&base_url)?.map(|credential| credential.access_token)
+    } else {
+        None
+    };
     let config = HttpClientConfig {
         base_url: base_url.clone(),
         timeout,
@@ -109,7 +116,7 @@ pub fn build_http_client_config(
             options.impersonation_cookie.clone(),
             &file_config,
         ),
-        bearer_token: options.bearer_token.clone(),
+        bearer_token: options.bearer_token.clone().or(cached_bearer_token),
         client_ident: Some(concat!("worshipviewer-cli/", env!("CARGO_PKG_VERSION")).to_string()),
     };
     Ok((config, base_url))
