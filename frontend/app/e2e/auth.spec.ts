@@ -58,6 +58,44 @@ loggedOutTest('A2: sign in with Google', async ({ page }) => {
   await login.googleButton().click()
 })
 
+// Flow: A6 — frontend-user-flows.md › A. Authentication & entry
+loggedOutTest('A6: confirm MCP sign-in before continuing', async ({ page }) => {
+  let confirmationRequests = 0
+  await page.route('**/auth/login/confirm', async (route) => {
+    confirmationRequests += 1
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ redirect_to: '/oauth/consent?request_id=example' }),
+    })
+  })
+  await page.route('**/api/v1/users/me', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ id: 'mcp-user', email: 'mcp@example.test' }),
+    }),
+  )
+  await page.route('**/api/v1/mcp/oauth/requests/example', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        client_id: 'https://chatgpt.com/oauth/client.json',
+        client_name: 'ChatGPT',
+        scope: 'music:read',
+      }),
+    }),
+  )
+
+  await gotoEn(page, '/oauth/login-confirm')
+  await expect(page.getByRole('heading', { name: 'Confirm your sign-in' })).toBeVisible()
+  expect(confirmationRequests).toBe(0)
+  await page.getByRole('button', { name: 'Confirm and continue' }).click()
+  await expect(page.getByRole('heading', { name: 'Connect an app?' })).toBeVisible()
+  expect(confirmationRequests).toBe(1)
+})
+
 // Flow: A3
 test('A3: index / signed-in / 404 redirects', async ({ page, context }) => {
   // /login while signed in → /

@@ -13,26 +13,32 @@ use openidconnect::core::CoreAuthenticationFlow;
 use openidconnect::{
     AuthorizationCode, CsrfToken, Nonce, PkceCodeChallenge, PkceCodeVerifier, Scope, TokenResponse,
 };
+use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 use time::Duration as CookieDuration;
 use tracing::instrument;
+use url::Url;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::{
-    Model as OidcModel, NativeLoginHandoff, OidcClients, OidcProvider, PendingNativeLogin,
-    PendingOidc,
+    Model as OidcModel, NativeLoginHandoff, OidcClients, OidcProvider, PendingLoginConfirmation,
+    PendingNativeLogin, PendingOidc,
 };
 use crate::auth::load_authorization_context_for_user;
 use crate::database::Database;
 #[allow(unused_imports)]
 use crate::docs::Problem;
 use crate::error::AppError;
+use crate::mcp::McpOauthConfig;
 use crate::resources::Session;
 use crate::resources::profile_picture::ProfilePictureServiceHandle;
 use crate::resources::user::service::UserServiceHandle;
 use crate::resources::user::session::service::SessionServiceHandle;
 use crate::settings::{CookieConfig, ProfilePictureLimits};
+
+const LOGIN_CONFIRMATION_COOKIE: &str = "wv_pending_login";
+const LOGIN_CONFIRMATION_TTL_SECONDS: i64 = 300;
 
 #[utoipa::path(
     get,
@@ -151,7 +157,7 @@ async fn begin_login(
     path = "/auth/callback",
     params(AuthCallbackQuery),
     responses(
-        (status = 302, description = "Successful web login or native callback; redirects to the frontend or desktop app"),
+        (status = 302, description = "Successful web login or native callback; redirects to the frontend or desktop app. Browser logins returning to MCP consent instead open `/oauth/login-confirm` and defer session creation until confirmation."),
         (status = 400, description = "Invalid OIDC state", body = Problem, content_type = "application/problem+json"),
         (status = 401, description = "OIDC user info missing required claims", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "OIDC provider or database error", body = Problem, content_type = "application/problem+json")
@@ -338,11 +344,31 @@ async fn callback(
         }
     };
 
+    let client_info = crate::client_info::from_request(&req, native_login.is_some());
+
+    if native_login.is_none()
+        && let Some(redirect_to) = mcp_login_confirmation_redirect(redirect_to.as_deref())
+    {
+        let token = create_mcp_login_confirmation(
+            db.get_ref(),
+            user.id,
+            provider.to_string(),
+            redirect_to,
+            client_info,
+        )
+        .await?;
+        return Ok(HttpResponse::Found()
+            .append_header((header::LOCATION, "/oauth/login-confirm"))
+            .append_header((header::CACHE_CONTROL, "no-store"))
+            .append_header((header::REFERRER_POLICY, "no-referrer"))
+            .cookie(login_confirmation_cookie(&token, &cookie_cfg))
+            .finish());
+    }
+
     let session = match session_svc
         .create_session(
-            Session::new(user.clone(), cookie_cfg.session_ttl_seconds as i64).with_client_info(
-                crate::client_info::from_request(&req, native_login.is_some()),
-            ),
+            Session::new(user.clone(), cookie_cfg.session_ttl_seconds as i64)
+                .with_client_info(client_info),
         )
         .await
     {
@@ -400,6 +426,164 @@ async fn callback(
         .append_header((header::LOCATION, redirect_target))
         .cookie(session_cookie(&session.id, &cookie_cfg))
         .finish())
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct LoginConfirmationResponse {
+    /// Same-origin path to continue to after confirming the login.
+    pub redirect_to: String,
+}
+
+#[utoipa::path(
+    post,
+    path = "/auth/login/confirm",
+    responses(
+        (status = 200, description = "Creates the browser session after explicit confirmation", body = LoginConfirmationResponse),
+        (status = 401, description = "The pending login confirmation is missing, expired, or already used", body = Problem, content_type = "application/problem+json"),
+        (status = 403, description = "Cross-origin login confirmation rejected", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "Rate limit exceeded; slow down and retry", body = Problem, content_type = "application/problem+json")
+    ),
+    tag = "Auth"
+)]
+#[instrument(level = "debug", err, skip_all)]
+#[post("/login/confirm")]
+pub async fn confirm_mcp_login(
+    request: HttpRequest,
+    db: Data<Database>,
+    user_svc: Data<UserServiceHandle>,
+    session_svc: Data<SessionServiceHandle>,
+    cookie_cfg: Data<CookieConfig>,
+    mcp_oauth_config: Data<McpOauthConfig>,
+) -> Result<HttpResponse, AppError> {
+    if !same_origin(&request, &mcp_oauth_config) {
+        return Err(AppError::forbidden());
+    }
+    let token = request
+        .cookie(LOGIN_CONFIRMATION_COOKIE)
+        .map(|cookie| cookie.value().to_owned())
+        .ok_or(AppError::Unauthorized)?;
+    let pending = db
+        .take_login_confirmation(&token)
+        .await?
+        .ok_or(AppError::Unauthorized)?;
+
+    let user = user_svc.get_user(&pending.user_id).await?;
+    let session = session_svc
+        .create_session(
+            Session::new(user.clone(), cookie_cfg.session_ttl_seconds as i64)
+                .with_client_info(pending.client_info),
+        )
+        .await?;
+    let provider = pending.provider;
+    crate::audit!(
+        "audit.auth.login.success",
+        provider = tracing::field::display(&provider),
+        user_id = tracing::field::display(&user.id),
+        session_id = tracing::field::display(&session.id)
+        ; "login succeeded"
+    );
+
+    let mut response = HttpResponse::Ok();
+    response
+        .append_header((header::CACHE_CONTROL, "no-store"))
+        .cookie(session_cookie(&session.id, &cookie_cfg))
+        .cookie(clear_login_confirmation_cookie(&cookie_cfg));
+    Ok(response.json(LoginConfirmationResponse {
+        redirect_to: pending.redirect_to,
+    }))
+}
+
+pub(crate) fn is_mcp_consent_redirect(redirect_to: &str) -> bool {
+    let Ok(url) = Url::parse(&format!("https://worshipviewer.invalid{redirect_to}")) else {
+        return false;
+    };
+    url.path() == "/oauth/consent"
+        && url
+            .query_pairs()
+            .any(|(key, value)| key == "request_id" && !value.is_empty())
+}
+
+pub(crate) fn mcp_login_confirmation_redirect(redirect_to: Option<&str>) -> Option<String> {
+    let redirect_to = sanitize_redirect(redirect_to?)?;
+    is_mcp_consent_redirect(&redirect_to).then_some(redirect_to)
+}
+
+pub(crate) async fn create_mcp_login_confirmation(
+    db: &Database,
+    user_id: String,
+    provider: String,
+    redirect_to: String,
+    client_info: Option<shared::user::SessionClientInfo>,
+) -> Result<String, AppError> {
+    let token = random_login_confirmation_token()?;
+    let expires_at = Utc::now() + ChronoDuration::seconds(LOGIN_CONFIRMATION_TTL_SECONDS);
+    db.remember_login_confirmation(
+        &token,
+        PendingLoginConfirmation {
+            user_id,
+            provider,
+            redirect_to,
+            client_info,
+            expires_at,
+        },
+    )
+    .await?;
+    Ok(token)
+}
+
+fn same_origin(request: &HttpRequest, config: &McpOauthConfig) -> bool {
+    let Some(origin) = request
+        .headers()
+        .get(header::ORIGIN)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| Url::parse(value).ok())
+    else {
+        return false;
+    };
+    let Ok(expected) = Url::parse(config.issuer()) else {
+        return false;
+    };
+    same_url_origin(&origin, &expected)
+        || Url::parse(&format!(
+            "{}://{}",
+            request.connection_info().scheme(),
+            request.connection_info().host()
+        ))
+        .is_ok_and(|request_origin| same_url_origin(&origin, &request_origin))
+}
+
+fn same_url_origin(left: &Url, right: &Url) -> bool {
+    left.scheme() == right.scheme()
+        && left.host_str() == right.host_str()
+        && left.port_or_known_default() == right.port_or_known_default()
+}
+
+fn random_login_confirmation_token() -> Result<String, AppError> {
+    let mut bytes = [0u8; 32];
+    SystemRandom::new()
+        .fill(&mut bytes)
+        .map_err(|_| AppError::database("secure random token generation failed"))?;
+    Ok(hex::encode(bytes))
+}
+
+pub(crate) fn login_confirmation_cookie(token: &str, cfg: &CookieConfig) -> Cookie<'static> {
+    Cookie::build(LOGIN_CONFIRMATION_COOKIE, token.to_owned())
+        .http_only(true)
+        .same_site(SameSite::Lax)
+        .path("/auth")
+        .secure(cfg.secure)
+        .max_age(CookieDuration::seconds(LOGIN_CONFIRMATION_TTL_SECONDS))
+        .finish()
+}
+
+fn clear_login_confirmation_cookie(cfg: &CookieConfig) -> Cookie<'static> {
+    Cookie::build(LOGIN_CONFIRMATION_COOKIE, "")
+        .http_only(true)
+        .same_site(SameSite::Lax)
+        .path("/auth")
+        .secure(cfg.secure)
+        .max_age(CookieDuration::seconds(0))
+        .finish()
 }
 
 const NATIVE_HANDOFF_TTL_SECONDS: i64 = 120;
@@ -571,14 +755,19 @@ fn default_frontend_path(path: &str) -> String {
 
 #[cfg(test)]
 mod native_handoff_http_tests {
-    use actix_web::{App, http::StatusCode, test, web};
+    use actix_web::{App, http::StatusCode, test as awtest, web};
     use chrono::{Duration as ChronoDuration, Utc};
     use openidconnect::{PkceCodeChallenge, PkceCodeVerifier};
+    use shared::user::{SessionClientInfo, SessionDeviceType};
 
-    use super::{NativeExchangeRequest, native_exchange, session_cookie};
+    use super::{
+        NativeExchangeRequest, PendingLoginConfirmation, confirm_mcp_login,
+        is_mcp_consent_redirect, native_exchange, session_cookie,
+    };
     use crate::auth::oidc::{Model as OidcModel, NativeLoginHandoff};
+    use crate::mcp::McpOauthConfig;
     use crate::settings::CookieConfig;
-    use crate::test_helpers::{create_user, session_service, test_db};
+    use crate::test_helpers::{create_user, session_service, test_db, user_service};
 
     const VALID_STATE: &str = "1234567890abcdefghijklmnopqrstuv";
     const VALID_VERIFIER: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -606,6 +795,140 @@ mod native_handoff_http_tests {
                 .secure()
                 .unwrap_or(false)
         );
+    }
+
+    #[test]
+    fn mcp_consent_redirect_requires_a_request_id() {
+        assert!(is_mcp_consent_redirect("/oauth/consent?request_id=example"));
+        assert!(!is_mcp_consent_redirect("/oauth/consent"));
+        assert!(!is_mcp_consent_redirect("/oauth/consent?request_id="));
+        assert!(!is_mcp_consent_redirect(
+            "/collections?next=/oauth/consent?request_id=example"
+        ));
+    }
+
+    #[actix_web::test]
+    async fn mcp_login_confirmation_creates_a_session_only_after_same_origin_confirmation() {
+        let db = test_db().await.expect("test database");
+        let user = create_user(&db, "mcp-login-confirm@test.local")
+            .await
+            .expect("create user");
+        let session_svc = session_service(&db);
+        let user_svc = user_service(&db);
+        assert!(
+            session_svc
+                .get_sessions_by_user_id(&user.id)
+                .await
+                .expect("list sessions")
+                .is_empty(),
+            "OIDC callback must not create the session before confirmation"
+        );
+
+        let token = "one-time-login-confirmation-token";
+        let redirect_to = "/oauth/consent?request_id=example";
+        let now = Utc::now();
+        OidcModel::remember_login_confirmation(
+            db.as_ref(),
+            token,
+            PendingLoginConfirmation {
+                user_id: user.id.clone(),
+                provider: "google".into(),
+                redirect_to: redirect_to.into(),
+                client_info: Some(SessionClientInfo {
+                    browser: Some("Chrome".into()),
+                    operating_system: Some("macOS".into()),
+                    device_type: Some(SessionDeviceType::Desktop),
+                }),
+                expires_at: now + ChronoDuration::seconds(300),
+            },
+        )
+        .await
+        .expect("remember confirmation");
+
+        let cookie_cfg = CookieConfig {
+            name: "sso_session".into(),
+            secure: true,
+            session_ttl_seconds: 3600,
+            post_login_path: "/".into(),
+        };
+        let app = awtest::init_service(
+            App::new()
+                .app_data(web::Data::from(db.clone()))
+                .app_data(web::Data::new(user_svc))
+                .app_data(web::Data::new(session_svc.clone()))
+                .app_data(web::Data::new(cookie_cfg))
+                .app_data(web::Data::new(
+                    McpOauthConfig::new("https://app.example.test".into()).unwrap(),
+                ))
+                .service(confirm_mcp_login),
+        )
+        .await;
+
+        let cross_origin = awtest::call_service(
+            &app,
+            awtest::TestRequest::post()
+                .uri("/login/confirm")
+                .insert_header(("Origin", "https://attacker.example"))
+                .cookie(actix_web::cookie::Cookie::new("wv_pending_login", token))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(cross_origin.status(), StatusCode::FORBIDDEN);
+
+        let response = awtest::call_service(
+            &app,
+            awtest::TestRequest::post()
+                .uri("/login/confirm")
+                .insert_header(("Origin", "https://app.example.test"))
+                .cookie(actix_web::cookie::Cookie::new("wv_pending_login", token))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let set_cookies = response
+            .headers()
+            .get_all(actix_web::http::header::SET_COOKIE)
+            .into_iter()
+            .map(|value| value.to_str().expect("set-cookie header"))
+            .collect::<Vec<_>>();
+        assert!(
+            set_cookies
+                .iter()
+                .any(|value| value.starts_with("sso_session="))
+        );
+        assert!(
+            set_cookies
+                .iter()
+                .any(|value| value.starts_with("wv_pending_login="))
+        );
+        assert!(set_cookies.iter().all(|value| value.contains("HttpOnly")));
+        assert!(set_cookies.iter().all(|value| value.contains("Secure")));
+        let body: serde_json::Value = awtest::read_body_json(response).await;
+        assert_eq!(body["redirect_to"], redirect_to);
+
+        let sessions = session_svc
+            .get_sessions_by_user_id(&user.id)
+            .await
+            .expect("list sessions after confirmation");
+        assert_eq!(sessions.len(), 1);
+        assert_eq!(
+            sessions[0]
+                .client_info
+                .as_ref()
+                .and_then(|info| info.browser.as_deref()),
+            Some("Chrome")
+        );
+
+        let replay = awtest::call_service(
+            &app,
+            awtest::TestRequest::post()
+                .uri("/login/confirm")
+                .insert_header(("Origin", "https://app.example.test"))
+                .cookie(actix_web::cookie::Cookie::new("wv_pending_login", token))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(replay.status(), StatusCode::UNAUTHORIZED);
     }
 
     #[actix_web::test]
@@ -637,7 +960,7 @@ mod native_handoff_http_tests {
         .await
         .expect("remember handoff");
 
-        let app = test::init_service(
+        let app = awtest::init_service(
             App::new()
                 .app_data(web::Data::from(db.clone()))
                 .app_data(web::Data::new(session_svc))
@@ -652,9 +975,9 @@ mod native_handoff_http_tests {
         .await;
 
         let wrong_verifier = "z".repeat(64);
-        let response = test::call_service(
+        let response = awtest::call_service(
             &app,
-            test::TestRequest::post()
+            awtest::TestRequest::post()
                 .uri("/native/exchange")
                 .set_json(NativeExchangeRequest {
                     code: code.into(),
@@ -665,7 +988,7 @@ mod native_handoff_http_tests {
         )
         .await;
         let status = response.status();
-        let body = test::read_body(response).await;
+        let body = awtest::read_body(response).await;
         assert_eq!(
             status,
             StatusCode::UNAUTHORIZED,
@@ -673,9 +996,9 @@ mod native_handoff_http_tests {
             String::from_utf8_lossy(&body)
         );
 
-        let response = test::call_service(
+        let response = awtest::call_service(
             &app,
-            test::TestRequest::post()
+            awtest::TestRequest::post()
                 .uri("/native/exchange")
                 .set_json(NativeExchangeRequest {
                     code: code.into(),
@@ -697,12 +1020,12 @@ mod native_handoff_http_tests {
         assert!(set_cookie.contains("Secure"));
         assert!(set_cookie.contains("SameSite=Lax"));
 
-        let body = test::read_body(response).await;
+        let body = awtest::read_body(response).await;
         assert!(body.is_empty(), "handoff response must not contain a token");
 
-        let replay = test::call_service(
+        let replay = awtest::call_service(
             &app,
-            test::TestRequest::post()
+            awtest::TestRequest::post()
                 .uri("/native/exchange")
                 .set_json(NativeExchangeRequest {
                     code: code.into(),
@@ -744,7 +1067,7 @@ mod native_handoff_http_tests {
         .await
         .expect("remember expired handoff");
 
-        let app = test::init_service(
+        let app = awtest::init_service(
             App::new()
                 .app_data(web::Data::from(db.clone()))
                 .app_data(web::Data::new(session_svc))
@@ -757,9 +1080,9 @@ mod native_handoff_http_tests {
                 .service(native_exchange),
         )
         .await;
-        let response = test::call_service(
+        let response = awtest::call_service(
             &app,
-            test::TestRequest::post()
+            awtest::TestRequest::post()
                 .uri("/native/exchange")
                 .set_json(NativeExchangeRequest {
                     code: code.into(),

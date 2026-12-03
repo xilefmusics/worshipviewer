@@ -31,6 +31,7 @@ import { Route as HubTeamsRouteImport } from './routes/_hub/teams'
 import { Route as HubTermsRouteImport } from './routes/_hub/terms'
 import { Route as HubUgcRouteImport } from './routes/_hub/ugc'
 import { Route as OauthConsentRouteImport } from './routes/oauth.consent'
+import { Route as OauthLoginConfirmRouteImport } from './routes/oauth.login-confirm'
 import { Route as PlayerIndexRouteImport } from './routes/player/index'
 import { Route as PlayerOutputRouteImport } from './routes/player/output'
 import { Route as RoomsRoomIdRouteImport } from './routes/rooms.$roomId'
@@ -156,6 +157,11 @@ const OauthConsentRoute = OauthConsentRouteImport.update({
   path: '/oauth/consent',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OauthLoginConfirmRoute = OauthLoginConfirmRouteImport.update({
+  id: '/oauth/login-confirm',
+  path: '/oauth/login-confirm',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PlayerIndexRoute = PlayerIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -255,6 +261,7 @@ export interface FileRoutesByFullPath {
   '/terms': typeof HubTermsRoute
   '/ugc': typeof HubUgcRoute
   '/oauth/consent': typeof OauthConsentRoute
+  '/oauth/login-confirm': typeof OauthLoginConfirmRoute
   '/player/output': typeof PlayerOutputRoute
   '/rooms/$roomId': typeof RoomsRoomIdRoute
   '/rooms/invite': typeof RoomsInviteRouteWithChildren
@@ -291,6 +298,7 @@ export interface FileRoutesByTo {
   '/terms': typeof HubTermsRoute
   '/ugc': typeof HubUgcRoute
   '/oauth/consent': typeof OauthConsentRoute
+  '/oauth/login-confirm': typeof OauthLoginConfirmRoute
   '/player/output': typeof PlayerOutputRoute
   '/rooms/$roomId': typeof RoomsRoomIdRoute
   '/player': typeof PlayerIndexRoute
@@ -330,6 +338,7 @@ export interface FileRoutesById {
   '/_hub/terms': typeof HubTermsRoute
   '/_hub/ugc': typeof HubUgcRoute
   '/oauth/consent': typeof OauthConsentRoute
+  '/oauth/login-confirm': typeof OauthLoginConfirmRoute
   '/player/output': typeof PlayerOutputRoute
   '/rooms/$roomId': typeof RoomsRoomIdRoute
   '/rooms/invite': typeof RoomsInviteRouteWithChildren
@@ -370,6 +379,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/ugc'
     | '/oauth/consent'
+    | '/oauth/login-confirm'
     | '/player/output'
     | '/rooms/$roomId'
     | '/rooms/invite'
@@ -406,6 +416,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/ugc'
     | '/oauth/consent'
+    | '/oauth/login-confirm'
     | '/player/output'
     | '/rooms/$roomId'
     | '/player'
@@ -444,6 +455,7 @@ export interface FileRouteTypes {
     | '/_hub/terms'
     | '/_hub/ugc'
     | '/oauth/consent'
+    | '/oauth/login-confirm'
     | '/player/output'
     | '/rooms/$roomId'
     | '/rooms/invite'
@@ -470,6 +482,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   LogoutRoute: typeof LogoutRoute
   OauthConsentRoute: typeof OauthConsentRoute
+  OauthLoginConfirmRoute: typeof OauthLoginConfirmRoute
   RoomsRoomIdRoute: typeof RoomsRoomIdRoute
   RoomsInviteRoute: typeof RoomsInviteRouteWithChildren
 }
@@ -628,6 +641,13 @@ declare module '@tanstack/react-router' {
       path: '/oauth/consent'
       fullPath: '/oauth/consent'
       preLoaderRoute: typeof OauthConsentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/login-confirm': {
+      id: '/oauth/login-confirm'
+      path: '/oauth/login-confirm'
+      fullPath: '/oauth/login-confirm'
+      preLoaderRoute: typeof OauthLoginConfirmRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/player/': {
@@ -889,6 +909,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   LogoutRoute: LogoutRoute,
   OauthConsentRoute: OauthConsentRoute,
+  OauthLoginConfirmRoute: OauthLoginConfirmRoute,
   RoomsRoomIdRoute: RoomsRoomIdRoute,
   RoomsInviteRoute: RoomsInviteRouteWithChildren,
 }

@@ -50,7 +50,9 @@ flowchart TD
     code --> diff["Use a different email"] -->|back| email
     code --> verify{"Verify and sign in (code ≥ 4 chars)"}
     verify -->|POST /auth/otp/verify fails| err2["Show error, stay on code step"] --> code
-    verify -->|OK| inv["Invalidate session"] --> dest(["Navigate to return_to or /"])
+    verify -->|OK, normal login| inv["Invalidate session"] --> dest(["Navigate to return_to or /"])
+    verify -->|202, MCP consent return| confirm["Open /oauth/login-confirm (no session yet)"]
+    confirm -->|Confirm and continue| establish["POST /auth/login/confirm; create session"] --> consent(["Open MCP access consent"])
 ```
 
 ### A2. Sign in with Google
@@ -61,7 +63,9 @@ flowchart TD
     g ==> ext["Full redirect /auth/login?redirect_to=…"]
     ext --> prov["Google OAuth (external)"]
     prov --> back["Provider returns to app"]
-    back --> dest(["Authenticated → return_to or /"])
+    back -->|Normal return| dest(["Authenticated → return_to or /"])
+    back -->|MCP consent return| confirm["Open /oauth/login-confirm (no session yet)"]
+    confirm -->|Confirm and continue| establish["POST /auth/login/confirm; create session"] --> consent(["Open MCP access consent"])
 ```
 
 ### A3. Already-signed-in / index / 404 redirects
@@ -108,6 +112,16 @@ flowchart TD
     ok -->|No| apiErr["Show API error"]
     apiErr --> retry["Retry → POST accept again"] --> join
     apiErr --> backTeams["Back to teams → /teams"]
+```
+
+### A6. Confirm MCP sign-in
+
+```mermaid
+flowchart TD
+    open(["/oauth/login-confirm after MCP sign-in"]) --> click["Confirm and continue"]
+    click --> post{"POST /auth/login/confirm succeeds?"}
+    post -->|No| err["Show confirmation error; no session is issued"]
+    post -->|Yes| session["Create Worship Viewer session"] --> consent(["Open /oauth/consent for access review"])
 ```
 
 ---

@@ -1205,6 +1205,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/login/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirm_mcp_login"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/logout": {
         parameters: {
             query?: never;
@@ -1738,6 +1754,10 @@ export interface components {
         };
         /** @enum {string} */
         LivestreamType: "hls" | "direct";
+        LoginConfirmationResponse: {
+            /** @description Same-origin path to continue to after confirming the login. */
+            redirect_to: string;
+        };
         Media: {
             content: components["schemas"]["MediaContent"];
             id: string;
@@ -1976,12 +1996,14 @@ export interface components {
         /**
          * @example {
          *       "code": "123456",
-         *       "email": "singer@example.com"
+         *       "email": "singer@example.com",
+         *       "redirect_to": "/oauth/consent?request_id=example"
          *     }
          */
         OtpVerify: {
             code: string;
             email: string;
+            redirect_to?: string | null;
         };
         /** @description One lyric/chord fragment on a line. */
         Part: {
@@ -9745,7 +9767,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful web login or native callback; redirects to the frontend or desktop app */
+            /** @description Successful web login or native callback; redirects to the frontend or desktop app. Browser logins returning to MCP consent instead open `/oauth/login-confirm` and defer session creation until confirmation. */
             302: {
                 headers: {
                     [name: string]: unknown;
@@ -9858,6 +9880,53 @@ export interface operations {
             };
             /** @description Failed to prepare login flow */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    confirm_mcp_login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Creates the browser session after explicit confirmation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginConfirmationResponse"];
+                };
+            };
+            /** @description The pending login confirmation is missing, expired, or already used */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Cross-origin login confirmation rejected */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Rate limit exceeded; slow down and retry */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10054,6 +10123,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["SessionBody"];
                 };
+            };
+            /** @description For an MCP consent redirect, OTP was verified and a confirmation cookie was set. No session is created until `POST /auth/login/confirm` succeeds. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description OTP verification failed, or signup disabled for unknown email */
             400: {

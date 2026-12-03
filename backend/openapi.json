@@ -1080,6 +1080,18 @@
         ],
         "type": "string"
       },
+      "LoginConfirmationResponse": {
+        "properties": {
+          "redirect_to": {
+            "description": "Same-origin path to continue to after confirming the login.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirect_to"
+        ],
+        "type": "object"
+      },
       "Media": {
         "additionalProperties": false,
         "properties": {
@@ -1855,7 +1867,8 @@
         "additionalProperties": false,
         "example": {
           "code": "123456",
-          "email": "singer@example.com"
+          "email": "singer@example.com",
+          "redirect_to": "/oauth/consent?request_id=example"
         },
         "properties": {
           "code": {
@@ -1863,6 +1876,12 @@
           },
           "email": {
             "type": "string"
+          },
+          "redirect_to": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -14030,7 +14049,7 @@
         ],
         "responses": {
           "302": {
-            "description": "Successful web login or native callback; redirects to the frontend or desktop app"
+            "description": "Successful web login or native callback; redirects to the frontend or desktop app. Browser logins returning to MCP consent instead open `/oauth/login-confirm` and defer session creation until confirmation."
           },
           "400": {
             "content": {
@@ -14148,6 +14167,56 @@
               }
             },
             "description": "Failed to prepare login flow"
+          }
+        },
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/auth/login/confirm": {
+      "post": {
+        "operationId": "confirm_mcp_login",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginConfirmationResponse"
+                }
+              }
+            },
+            "description": "Creates the browser session after explicit confirmation"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The pending login confirmation is missing, expired, or already used"
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Cross-origin login confirmation rejected"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Rate limit exceeded; slow down and retry"
           }
         },
         "tags": [
@@ -14368,6 +14437,9 @@
               }
             },
             "description": "OTP verified successfully; session cookie issued. When `WORSHIP_OTP_ALLOW_SELF_SIGNUP` is unset/true, a new user may be created for an unknown email; when false, the email must already exist. Response always embeds full `User` under `user`."
+          },
+          "202": {
+            "description": "For an MCP consent redirect, OTP was verified and a confirmation cookie was set. No session is created until `POST /auth/login/confirm` succeeds."
           },
           "400": {
             "content": {

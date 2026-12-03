@@ -29,6 +29,7 @@ Session lifecycle (including **BLC-SESS-010** expired rows that stay in the DB u
 - **BLC-AUTH-OTP-001:** **`POST /auth/otp/request`** stores a short-lived hashed code and sends it out-of-band. Per-IP rate limits apply (see server **`auth_rate_limit_*`** settings).
 - **BLC-AUTH-OTP-002:** **`POST /auth/otp/verify`** validates the code; after too many failures the code is invalidated (**429** / request a new code — see server **`otp_max_attempts`**).
 - **BLC-AUTH-OTP-003:** When **`WORSHIP_OTP_ALLOW_SELF_SIGNUP`** is unset or true, a successful verify MAY create a user for a previously unknown email (same as historical behavior). When **`WORSHIP_OTP_ALLOW_SELF_SIGNUP`** is **`false`**/**`0`**, verify succeeds only if the user already exists; otherwise **400** with a stable message (`invalid_request` / no self-signup).
+- **BLC-AUTH-OTP-004:** When **`POST /auth/otp/verify`** receives a valid same-origin `redirect_to` for `/oauth/consent?request_id=…`, it MUST respond **202** with a short-lived, **HttpOnly**, **SameSite=Lax** confirmation cookie and MUST NOT create or issue a Worship Viewer session. Session creation is deferred to **`POST /auth/login/confirm`**; all other OTP verification requests retain their existing response and session behavior.
 
 ## MCP OAuth
 
@@ -41,3 +42,4 @@ Session lifecycle (including **BLC-SESS-010** expired rows that stay in the DB u
 - **BLC-MCP-AUTH-007:** The connected-app settings API lists a user's active MCP grants. Revoking a grant deletes its access and refresh tokens so every token in that grant family stops working immediately.
 - **BLC-MCP-AUTH-008:** Enabling MCP OAuth MUST leave unrelated authentication and REST API routes reachable.
 - **BLC-MCP-AUTH-009:** The browser consent page at `/oauth/consent` MUST serve the frontend application when MCP OAuth is enabled, while OAuth protocol endpoints remain reachable.
+- **BLC-MCP-AUTH-010:** When MCP authorization redirects an unauthenticated browser to sign in, both OIDC and email OTP flows MUST defer session creation. OIDC MUST redirect to `/oauth/login-confirm` with a five-minute, **HttpOnly**, **SameSite=Lax** confirmation cookie; OTP verification for the MCP consent redirect MUST respond **202** with the same confirmation cookie. **`POST /auth/login/confirm`** MUST require a same-origin `Origin`, atomically consume the single-use confirmation, create the session, set the normal session cookie, and return the stored same-origin consent redirect. Other OIDC and OTP sign-ins retain their existing behavior.

@@ -4953,7 +4953,7 @@ mod spa_fallback_guard {
     use crate::frontend;
 
     #[actix_web::test]
-    async fn oauth_consent_serves_spa_without_shadowing_oauth_endpoints() {
+    async fn oauth_frontend_routes_serve_spa_without_shadowing_oauth_endpoints() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("index.html"), "<html>spa</html>").unwrap();
         let static_path = dir.path().to_string_lossy().into_owned();
@@ -4964,12 +4964,15 @@ mod spa_fallback_guard {
         )
         .await;
 
-        let req = test::TestRequest::get()
-            .uri("/oauth/consent?request_id=example")
-            .to_request();
-        let resp = test::call_service(&app, req).await;
-        assert_eq!(resp.status(), StatusCode::OK);
-        assert!(String::from_utf8_lossy(&test::read_body(resp).await).contains("<html>spa</html>"));
+        for uri in ["/oauth/consent?request_id=example", "/oauth/login-confirm"] {
+            let req = test::TestRequest::get().uri(uri).to_request();
+            let resp = test::call_service(&app, req).await;
+            assert_eq!(resp.status(), StatusCode::OK, "uri={uri}");
+            assert!(
+                String::from_utf8_lossy(&test::read_body(resp).await).contains("<html>spa</html>"),
+                "uri={uri} should serve the SPA shell"
+            );
+        }
 
         let req = test::TestRequest::get()
             .uri("/oauth/authorize")

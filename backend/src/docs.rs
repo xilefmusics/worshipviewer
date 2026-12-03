@@ -197,6 +197,7 @@ fn populate_operation_response_descriptions(operation: &mut Operation) {
         crate::installers::list_installer_releases,
         crate::installers::download_installer,
         crate::auth::oidc::rest::login,
+        crate::auth::oidc::rest::confirm_mcp_login,
         crate::auth::oidc::rest::native_login_endpoint,
         crate::auth::oidc::rest::native_exchange,
         crate::auth::oidc::rest::callback,

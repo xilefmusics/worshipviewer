@@ -93,9 +93,12 @@ pub fn configure(
         .service(protected_resource_mcp)
         .service(
             web::scope("/oauth")
-                // The consent UI is a frontend route, not an OAuth API endpoint.
+                // The consent and login confirmation pages are frontend routes, not OAuth API endpoints.
                 .guard(actix_web::guard::fn_guard(|ctx| {
-                    ctx.head().uri.path() != "/oauth/consent"
+                    !matches!(
+                        ctx.head().uri.path(),
+                        "/oauth/consent" | "/oauth/login-confirm"
+                    )
                 }))
                 .wrap(crate::governor_audit::AuditRateLimit429)
                 .wrap(actix_governor::Governor::new(&auth_governor))

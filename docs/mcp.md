@@ -15,7 +15,7 @@ The server publishes:
 
 The OAuth server supports ChatGPT's stable CIMD client ID (`https://chatgpt.com/oauth/client.json`), the authorization-code grant, PKCE with `S256`, resource indicators, `music:read` and `music:write` scopes, and refresh-token rotation. Read-only clients request `music:read`; clients that can edit request both scopes. Existing read-only grants remain valid. Reuse of a rotated refresh token revokes its grant family. The redirect URI must exactly match the metadata document and use HTTPS. Other CIMD clients are not supported. No OpenID Connect identity claims are issued.
 
-Users sign in through Worship Viewer's existing Google OIDC or email OTP login and review the requested access on the consent screen. Access tokens last 15 minutes. Rotating refresh tokens have a 30-day absolute lifetime. Connected apps can be disconnected from **Settings → Connections**.
+Users sign in through Worship Viewer's existing Google OIDC or email OTP login and review the requested access on the consent screen. When a sign-in is started by ChatGPT, the browser opens a separate confirmation page first; the Worship Viewer session is not created until the user presses **Confirm and continue**. The access consent page still follows and requires an explicit **Allow access** decision. Access tokens last 15 minutes. Rotating refresh tokens have a 30-day absolute lifetime. Connected apps can be disconnected from **Settings → Connections**.
 
 ## Available tools
 

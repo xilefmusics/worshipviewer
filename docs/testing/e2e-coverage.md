@@ -26,11 +26,12 @@ Global: `serviceWorkers: 'block'` — PWA install/update path **not** covered (*
 
 | Flow | Description (short) | Primary spec | Notes |
 |------|---------------------|--------------|-------|
-| A1 | Email OTP login | `auth.spec.ts` | |
-| A2 | Google sign-in | `auth.spec.ts` | Mock/stub path |
+| A1 | Email OTP login | `auth.spec.ts` | MCP sign-in defers the session until confirmation |
+| A2 | Google sign-in | `auth.spec.ts` | Mock/stub path; MCP sign-in defers the session until confirmation |
 | A3 | Redirects / 404 | `auth.spec.ts` | |
 | A4 | Logout clears data | `auth.spec.ts` | |
 | A5 | Join invitation | `auth.spec.ts` | |
+| A6 | Confirm MCP initiated sign-in | `auth.spec.ts` | Session created only after the confirmation button |
 | B1–B6 | Teams CRUD, invite, cover | `teams.spec.ts` | |
 | C1–C3 | Collections | `collections.spec.ts` | |
 | D1–D8 | Songs create/import | `songs.spec.ts`; CCLI PDF component/WASM tests | D5 file import; D7 Ultimate Guitar; D8 searchable CCLI PDF |

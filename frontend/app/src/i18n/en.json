@@ -44,6 +44,13 @@
     "allow": "Allow access",
     "actionFailed": "Could not complete this request. Reload the page and try again."
   },
+  "oauthLoginConfirm": {
+    "title": "Confirm your sign-in",
+    "description": "You started a sign-in from ChatGPT for your Worship Viewer account. Confirm to finish signing in and review the access request.",
+    "confirm": "Confirm and continue",
+    "pending": "Confirming…",
+    "failed": "This sign-in confirmation expired or could not be completed. Start the connection again in ChatGPT."
+  },
   "home": {
     "stubTitle": "Welcome",
     "stubBody": "You are signed in. Library lists are coming in the next milestone.",

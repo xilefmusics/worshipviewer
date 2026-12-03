@@ -130,14 +130,15 @@ function LoginPage() {
     mutationFn: async (payload: { email: string; code: string }) => {
       setLoginClientHint(nativeApp)
       const { error, response } = await api.POST('/auth/otp/verify', {
-        body: { email: payload.email, code: payload.code },
+        body: { email: payload.email, code: payload.code, redirect_to: destination },
       })
-      if (response.ok) return
+      if (response.status === 202) return '/oauth/login-confirm'
+      if (response.ok) return destination
       throw new Error(problemMessageFromBody(error, t('login.errors.otpGeneric')))
     },
-    onSuccess: async () => {
+    onSuccess: async (target) => {
       await queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY })
-      void navigate({ to: destination })
+      void navigate({ to: target })
     },
     onError: (e: Error) => setOtpError(e.message),
   })

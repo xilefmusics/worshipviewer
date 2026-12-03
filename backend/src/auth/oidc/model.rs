@@ -4,6 +4,7 @@ use chrono::{DateTime, Utc};
 use openidconnect::Nonce;
 use openidconnect::PkceCodeVerifier;
 use serde::{Deserialize, Serialize};
+use shared::user::{SessionClientInfo, SessionDeviceType};
 use surrealdb::types::{Datetime, RecordId, SurrealValue};
 
 use crate::database::Database;
@@ -37,6 +38,15 @@ pub struct NativeLoginHandoff {
     pub expires_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone)]
+pub struct PendingLoginConfirmation {
+    pub user_id: String,
+    pub provider: String,
+    pub redirect_to: String,
+    pub client_info: Option<SessionClientInfo>,
+    pub expires_at: DateTime<Utc>,
+}
+
 pub trait Model {
     async fn remember_oidc_state(&self, key: &str, value: PendingOidc) -> Result<(), AppError>;
     async fn take_oidc_state(&self, key: &str) -> Result<Option<PendingOidc>, AppError>;
@@ -52,6 +62,15 @@ pub trait Model {
         state: &str,
         code_challenge: &str,
     ) -> Result<Option<NativeLoginHandoff>, AppError>;
+    async fn remember_login_confirmation(
+        &self,
+        token: &str,
+        value: PendingLoginConfirmation,
+    ) -> Result<(), AppError>;
+    async fn take_login_confirmation(
+        &self,
+        token: &str,
+    ) -> Result<Option<PendingLoginConfirmation>, AppError>;
 }
 
 impl Model for Database {
@@ -146,6 +165,55 @@ impl Model for Database {
             .into_iter()
             .next()
             .map(NativeLoginHandoffRecord::into_handoff))
+    }
+
+    async fn remember_login_confirmation(
+        &self,
+        token: &str,
+        value: PendingLoginConfirmation,
+    ) -> Result<(), AppError> {
+        let record = LoginConfirmationRecord::new(value);
+        let mut response = self
+            .db
+            .query(
+                "DELETE oidc_login_confirmation WHERE expires_at <= time::now();\
+                 CREATE type::record('oidc_login_confirmation', $token_hash) CONTENT $record;",
+            )
+            .bind(("token_hash", hash_login_confirmation_token(token)))
+            .bind(("record", record))
+            .await
+            .map_err(|e| {
+                crate::log_and_convert!(AppError::database, "oidc_login_confirmation.create", e)
+            })?;
+        crate::database::surreal_take_errors("oidc_login_confirmation.create", &mut response)?;
+        Ok(())
+    }
+
+    async fn take_login_confirmation(
+        &self,
+        token: &str,
+    ) -> Result<Option<PendingLoginConfirmation>, AppError> {
+        let token_hash = hash_login_confirmation_token(token);
+        let mut response = self
+            .db
+            .query(
+                "DELETE oidc_login_confirmation WHERE expires_at <= time::now();\
+                 DELETE type::record('oidc_login_confirmation', $token_hash) \
+                 WHERE expires_at > time::now() RETURN BEFORE;",
+            )
+            .bind(("token_hash", token_hash))
+            .await
+            .map_err(|e| {
+                crate::log_and_convert!(AppError::database, "oidc_login_confirmation.take", e)
+            })?;
+        crate::database::surreal_take_errors("oidc_login_confirmation.take", &mut response)?;
+        let rows: Vec<LoginConfirmationRecord> = response.take(1).map_err(|e| {
+            crate::log_and_convert!(AppError::database, "oidc_login_confirmation.take_decode", e)
+        })?;
+        Ok(rows
+            .into_iter()
+            .next()
+            .map(LoginConfirmationRecord::into_confirmation))
     }
 }
 
@@ -255,7 +323,72 @@ impl NativeLoginHandoffRecord {
     }
 }
 
+#[derive(Debug, Serialize, Deserialize, SurrealValue)]
+struct LoginConfirmationRecord {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    id: Option<RecordId>,
+    user_id: String,
+    provider: String,
+    redirect_to: String,
+    browser: Option<String>,
+    operating_system: Option<String>,
+    device_type: Option<String>,
+    expires_at: Datetime,
+}
+
+impl LoginConfirmationRecord {
+    fn new(confirmation: PendingLoginConfirmation) -> Self {
+        let client_info = confirmation.client_info;
+        Self {
+            id: None,
+            user_id: confirmation.user_id,
+            provider: confirmation.provider,
+            redirect_to: confirmation.redirect_to,
+            browser: client_info.as_ref().and_then(|info| info.browser.clone()),
+            operating_system: client_info
+                .as_ref()
+                .and_then(|info| info.operating_system.clone()),
+            device_type: client_info.and_then(|info| {
+                info.device_type.map(|device_type| match device_type {
+                    SessionDeviceType::Desktop => "desktop".to_owned(),
+                    SessionDeviceType::Mobile => "mobile".to_owned(),
+                    SessionDeviceType::Tablet => "tablet".to_owned(),
+                })
+            }),
+            expires_at: confirmation.expires_at.into(),
+        }
+    }
+
+    fn into_confirmation(self) -> PendingLoginConfirmation {
+        let client_info = (self.browser.is_some()
+            || self.operating_system.is_some()
+            || self.device_type.is_some())
+        .then(|| SessionClientInfo {
+            browser: self.browser,
+            operating_system: self.operating_system,
+            device_type: self.device_type.and_then(|value| match value.as_str() {
+                "desktop" => Some(SessionDeviceType::Desktop),
+                "mobile" => Some(SessionDeviceType::Mobile),
+                "tablet" => Some(SessionDeviceType::Tablet),
+                _ => None,
+            }),
+        });
+        PendingLoginConfirmation {
+            user_id: self.user_id,
+            provider: self.provider,
+            redirect_to: self.redirect_to,
+            client_info,
+            expires_at: DateTime::<Utc>::from(self.expires_at),
+        }
+    }
+}
+
 fn hash_handoff_code(code: &str) -> String {
     let digest = ring::digest::digest(&ring::digest::SHA256, code.as_bytes());
+    hex::encode(digest.as_ref())
+}
+
+fn hash_login_confirmation_token(token: &str) -> String {
+    let digest = ring::digest::digest(&ring::digest::SHA256, token.as_bytes());
     hex::encode(digest.as_ref())
 }

@@ -10,6 +10,9 @@ use shared::auth::otp::{OtpRequest, OtpVerify};
 use time::Duration as CookieDuration;
 
 use super::Model;
+use crate::auth::oidc::rest::{
+    create_mcp_login_confirmation, login_confirmation_cookie, mcp_login_confirmation_redirect,
+};
 use crate::database::Database;
 #[allow(unused_imports)]
 use crate::docs::Problem;
@@ -75,6 +78,7 @@ pub(crate) async fn otp_request(
     request_body = OtpVerify,
     responses(
         (status = 200, description = "OTP verified successfully; session cookie issued. When `WORSHIP_OTP_ALLOW_SELF_SIGNUP` is unset/true, a new user may be created for an unknown email; when false, the email must already exist. Response always embeds full `User` under `user`.", body = SessionBody),
+        (status = 202, description = "For an MCP consent redirect, OTP was verified and a confirmation cookie was set. No session is created until `POST /auth/login/confirm` succeeds."),
         (status = 400, description = "OTP verification failed, or signup disabled for unknown email", body = Problem, content_type = "application/problem+json"),
         (status = 429, description = "Too many incorrect attempts; request a new code", body = Problem, content_type = "application/problem+json"),
         (status = 500, description = "Failed to create session", body = Problem, content_type = "application/problem+json")
@@ -150,6 +154,22 @@ pub(crate) async fn otp_verify(
         })?
     };
 
+    if let Some(redirect_to) = mcp_login_confirmation_redirect(payload.redirect_to.as_deref()) {
+        let client_info = crate::client_info::from_request(&req, false);
+        let token = create_mcp_login_confirmation(
+            db.get_ref(),
+            user.id,
+            "otp".into(),
+            redirect_to,
+            client_info,
+        )
+        .await?;
+        return Ok(HttpResponse::Accepted()
+            .append_header((actix_web::http::header::CACHE_CONTROL, "no-store"))
+            .cookie(login_confirmation_cookie(&token, &cookie_cfg))
+            .finish());
+    }
+
     let session = match session_svc
         .create_session(
             Session::new(user.clone(), cookie_cfg.session_ttl_seconds as i64)
@@ -213,8 +233,16 @@ fn session_cookie(session_id: &str, cfg: &CookieConfig) -> Cookie<'static> {
 
 #[cfg(test)]
 mod cookie_tests {
-    use super::session_cookie;
+    use actix_web::{App, http::StatusCode, test as awtest, web};
+    use shared::auth::otp::OtpVerify;
+
+    use super::{otp_verify, session_cookie};
+    use crate::auth::oidc::rest::confirm_mcp_login;
+    use crate::auth::otp::Model as OtpModel;
+    use crate::mcp::McpOauthConfig;
     use crate::settings::CookieConfig;
+    use crate::settings::OtpConfig;
+    use crate::test_helpers::{create_user, session_service, test_db};
 
     fn config(secure: bool) -> CookieConfig {
         CookieConfig {
@@ -240,6 +268,109 @@ mod cookie_tests {
             !session_cookie("session-id", &config(false))
                 .secure()
                 .unwrap_or(false)
+        );
+    }
+
+    #[actix_web::test]
+    async fn otp_mcp_login_defers_session_until_confirmation() {
+        let db = test_db().await.expect("test database");
+        let email = "otp-mcp-confirm@test.local";
+        let user = create_user(&db, email).await.expect("create user");
+        let user_svc = crate::test_helpers::user_service(&db);
+        let session_svc = session_service(&db);
+        let otp_cfg = OtpConfig {
+            ttl_seconds: 300,
+            pepper: "otp-mcp-confirm-pepper".into(),
+            max_attempts: 5,
+            allow_self_signup: true,
+        };
+        OtpModel::remember_otp(
+            db.as_ref(),
+            email,
+            "123456",
+            &otp_cfg.pepper,
+            otp_cfg.ttl_seconds,
+        )
+        .await
+        .expect("remember OTP");
+
+        let app = awtest::init_service(
+            App::new()
+                .app_data(web::Data::from(db.clone()))
+                .app_data(web::Data::new(user_svc))
+                .app_data(web::Data::new(session_svc.clone()))
+                .app_data(web::Data::new(config(false)))
+                .app_data(web::Data::new(otp_cfg))
+                .app_data(web::Data::new(
+                    McpOauthConfig::new("https://app.example.test".into()).unwrap(),
+                ))
+                .service(otp_verify)
+                .service(confirm_mcp_login),
+        )
+        .await;
+
+        let response = awtest::call_service(
+            &app,
+            awtest::TestRequest::post()
+                .uri("/otp/verify")
+                .set_json(OtpVerify {
+                    email: email.into(),
+                    code: "123456".into(),
+                    redirect_to: Some("/oauth/consent?request_id=example".into()),
+                })
+                .to_request(),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::ACCEPTED);
+        let set_cookies = response
+            .headers()
+            .get_all(actix_web::http::header::SET_COOKIE)
+            .into_iter()
+            .map(|value| value.to_str().expect("set-cookie header"))
+            .collect::<Vec<_>>();
+        assert!(
+            set_cookies
+                .iter()
+                .any(|value| value.starts_with("wv_pending_login="))
+        );
+        assert!(
+            set_cookies
+                .iter()
+                .all(|value| !value.starts_with("sso_session="))
+        );
+        assert!(
+            session_svc
+                .get_sessions_by_user_id(&user.id)
+                .await
+                .expect("list sessions before confirmation")
+                .is_empty()
+        );
+
+        let token = set_cookies
+            .iter()
+            .find_map(|value| value.strip_prefix("wv_pending_login="))
+            .and_then(|value| value.split(';').next())
+            .expect("pending-login cookie token")
+            .to_owned();
+        let response = awtest::call_service(
+            &app,
+            awtest::TestRequest::post()
+                .uri("/login/confirm")
+                .insert_header(("Origin", "https://app.example.test"))
+                .cookie(actix_web::cookie::Cookie::new("wv_pending_login", token))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response
+                .headers()
+                .get_all(actix_web::http::header::SET_COOKIE)
+                .into_iter()
+                .filter_map(|value| value.to_str().ok())
+                .filter(|value| value.starts_with("sso_session="))
+                .count(),
+            1
         );
     }
 }
