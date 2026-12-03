@@ -69,6 +69,12 @@ export function isOfflineMediaItemCached(mediaId: string, assetIds: string[]): b
   return assetIds.every((assetId) => manifest.assets[assetId]?.mediaIds.includes(mediaId))
 }
 
+export function getOfflineMediaItemIds(): string[] {
+  if (!isTauri()) return []
+  const manifest = readManifest()
+  return [...new Set(Object.values(manifest.assets).flatMap((asset) => asset.mediaIds))]
+}
+
 export function getOfflineMediaAssetPath(assetId: string): string | null {
   if (!isTauri()) return null
   return readManifest().assets[assetId]?.path ?? null
@@ -146,6 +152,11 @@ export async function clearOfflineMediaCache(): Promise<void> {
   if (!isTauri()) return
   await invoke('clear_offline_media_cache')
   writeManifest(EMPTY_MANIFEST)
+}
+
+export async function openOfflineMediaFolder(): Promise<void> {
+  if (!isTauri()) throw new Error('Opening the offline media folder is available in the desktop app.')
+  await invoke('open_offline_media_folder')
 }
 
 export async function reconcileOfflineMediaCache(): Promise<void> {

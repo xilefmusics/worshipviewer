@@ -16,6 +16,7 @@ function MediaRoute() {
   const isEditor = /^\/media\/[^/]+$/.test(pathname)
   const search = location.search as Record<string, unknown>
   const backgroundOnly = search.is_background === 'true' || search.is_background === true
+  const offlineOnly = search.offline_only === 'true' || search.offline_only === true
   const [createOpen, setCreateOpen] = useState(false)
 
   useEffect(() => {
@@ -24,13 +25,20 @@ function MediaRoute() {
     if (requested !== '1' && requested !== 1) return
     // eslint-disable-next-line react-hooks/set-state-in-effect -- latch the one-shot create query like the other hub routes
     setCreateOpen(true)
-    void navigate({ to: '/media', search: backgroundOnly ? { is_background: 'true' } : {}, replace: true })
-  }, [backgroundOnly, isEditor, location.search, navigate, search.new])
+    void navigate({
+      to: '/media',
+      search: {
+        is_background: backgroundOnly ? 'true' : undefined,
+        offline_only: offlineOnly ? 'true' : undefined,
+      },
+      replace: true,
+    })
+  }, [backgroundOnly, isEditor, location.search, navigate, offlineOnly, search.new])
 
   if (isEditor) return <Outlet />
   return (
     <>
-      <MediaListView backgroundOnly={backgroundOnly} />
+      <MediaListView backgroundOnly={backgroundOnly} offlineOnly={offlineOnly} />
       <CreateMediaDialog
         key={backgroundOnly ? 'backgrounds' : 'media'}
         open={createOpen}

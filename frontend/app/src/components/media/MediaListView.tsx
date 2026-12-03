@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQueries, useQueryClient } from '@tanstack/react-query'
 import { isTauri } from '@tauri-apps/api/core'
 import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useMemo, useState } from 'react'
@@ -8,6 +8,7 @@ import { toast } from 'sonner'
 import {
   deleteMedia,
   duplicateMedia,
+  fetchMedia,
   fetchMediaPage,
   mediaDetailKey,
   mediaListKey,
@@ -24,6 +25,7 @@ import { PencilIcon } from '@/components/icons/lucide-animated/pencil-icon'
 import { TrashIcon } from '@/components/icons/lucide-animated/trash-icon'
 import { DownloadIcon } from '@/components/icons/lucide-animated/download-icon'
 import { DownloadCheckIcon } from '@/components/icons/lucide-animated/download-check-icon'
+import { OfflineCachedIndicator } from '@/components/hub/OfflineCachedIndicator'
 import { DeckPagePreview } from '@/components/media/DeckPagePreview'
 import {
   HUB_ACTION_ICON_CLASS,
@@ -50,10 +52,13 @@ import { useWritableTeams } from '@/hooks/useWritableTeams'
 import { useOnline } from '@/hooks/use-online'
 import { getNextPageIndex } from '@/lib/list-pagination'
 import { mediaDisplayKind } from '@/lib/media-display'
+import { detectOperatingSystem } from '@/lib/platform'
 import {
   cacheOfflineMediaItem,
+  getOfflineMediaItemIds,
   isNativeMediaAssetUrl,
   isOfflineMediaItemCached,
+  openOfflineMediaFolder,
   offlineMediaAssetIds,
   removeOfflineMediaItem,
   subscribeOfflineMediaCache,
@@ -62,22 +67,66 @@ import { getTeamDisplayName } from '@/lib/team-display-name'
 import { canEditTeamLibrary } from '@/lib/team-permissions'
 import { cn } from '@/lib/utils'
 
-export function MediaListView({ backgroundOnly = false }: { backgroundOnly?: boolean }) {
+export function MediaListView({
+  backgroundOnly = false,
+  offlineOnly = false,
+}: {
+  backgroundOnly?: boolean
+  offlineOnly?: boolean
+}) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { debouncedQ, selectedTeamId, setQInput } = useHubSearch()
   const { teams: writableTeams } = useWritableTeams('mediaMove')
+  const nativeApp = isTauri()
+  const effectiveOfflineOnly = nativeApp && offlineOnly
+  const [offlineMediaIds, setOfflineMediaIds] = useState(getOfflineMediaItemIds)
+  useEffect(
+    () => subscribeOfflineMediaCache(() => setOfflineMediaIds(getOfflineMediaItemIds())),
+    [],
+  )
   const query = useInfiniteQuery({
     queryKey: mediaListKey(debouncedQ, selectedTeamId, backgroundOnly ? true : undefined),
+    enabled: !effectiveOfflineOnly,
     initialPageParam: 0,
     queryFn: ({ pageParam, signal }) => fetchMediaPage(queryClient, { page: pageParam as number, q: debouncedQ, teamId: selectedTeamId, isBackground: backgroundOnly ? true : undefined, signal }),
     getNextPageParam: (_last, all) => getNextPageIndex(all),
   })
+  const offlineQueries = useQueries({
+    queries: effectiveOfflineOnly
+      ? offlineMediaIds.map((mediaId) => ({
+          queryKey: mediaDetailKey(mediaId),
+          queryFn: ({ signal }: { signal?: AbortSignal }) => fetchMedia(queryClient, mediaId, signal),
+          staleTime: 5 * 60_000,
+        }))
+      : [],
+  })
   const items = useMemo(() => query.data?.pages.flatMap((page) => page.items) ?? [], [query.data?.pages])
+  const offlineItems = offlineQueries.flatMap((result) => (result.data ? [result.data] : []))
+  const visibleItems = useMemo(() => {
+    if (!effectiveOfflineOnly) return items
+    const searchText = debouncedQ.trim().toLocaleLowerCase()
+    return offlineItems.filter((media) =>
+      isOfflineMediaItemCached(media.id, offlineMediaAssetIds(media)) &&
+      (!backgroundOnly || media.is_background === true) &&
+      (!selectedTeamId || media.owner === selectedTeamId) &&
+      (!searchText || media.title.toLocaleLowerCase().includes(searchText)),
+    )
+  }, [backgroundOnly, debouncedQ, effectiveOfflineOnly, items, offlineItems, selectedTeamId])
+  const listIsPending = effectiveOfflineOnly ? offlineQueries.some((result) => result.isPending) : query.isPending
+  const listIsError = effectiveOfflineOnly
+    ? offlineQueries.length > 0 && offlineQueries.every((result) => result.isError)
+    : query.isError
+  const retryList = () => {
+    if (effectiveOfflineOnly) {
+      void Promise.all(offlineQueries.filter((result) => result.isError).map((result) => result.refetch()))
+    } else {
+      void query.refetch()
+    }
+  }
   const [deleteTarget, setDeleteTarget] = useState<Media | null>(null)
   const [moveTarget, setMoveTarget] = useState<Media | null>(null)
-  const activeTab = backgroundOnly ? 'backgrounds' : 'all'
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteMedia(queryClient, id),
@@ -91,55 +140,62 @@ export function MediaListView({ backgroundOnly = false }: { backgroundOnly?: boo
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col pb-4">
-      <nav
-        role="tablist"
-        aria-label={t('media.list.tabsAria')}
-        className="flex items-stretch gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] p-[0.18rem] shadow-[var(--shadow-elevated)]"
-      >
-        {(['all', 'backgrounds'] as const).map((tab) => {
-          const selected = activeTab === tab
-          return (
-            <button
-              key={tab}
-              type="button"
-              role="tab"
-              id={`media-library-tab-${tab}`}
-              aria-selected={selected}
-              aria-controls="media-library-panel"
-              tabIndex={selected ? 0 : -1}
-              onClick={() =>
-                void navigate({
-                  to: '/media',
-                  search: { is_background: tab === 'backgrounds' ? 'true' : undefined },
-                })
-              }
-              className={cn(
-                'min-w-0 flex-1 rounded-full px-3 py-2.5 text-sm font-medium transition-colors',
-                selected
-                  ? 'bg-[var(--color-primary)] text-[var(--color-primary-foreground)]'
-                  : 'text-[var(--color-muted-foreground)] hover:bg-[var(--color-muted)]',
-              )}
-            >
-              {t(tab === 'all' ? 'media.list.allItems' : 'media.list.backgroundItems')}
-            </button>
-          )
-        })}
-      </nav>
-      <div
-        role="tabpanel"
-        id="media-library-panel"
-        aria-labelledby={`media-library-tab-${activeTab}`}
-        className="min-h-0"
-      >
-      {query.isPending ? <MediaSkeleton /> : null}
-      {query.isError ? <div className="flex flex-col items-center gap-3 py-12 text-center"><p className="text-sm text-[var(--color-muted-foreground)]">{t('media.list.error')}</p><Button variant="outline" onClick={() => void query.refetch()}>{t('hub.error.retry')}</Button></div> : null}
-      {!query.isPending && !query.isError && items.length === 0 ? (
+      <div role="group" aria-label={t('media.list.filtersAria')} className="flex flex-wrap gap-2 py-2">
+        <button
+          type="button"
+          aria-pressed={backgroundOnly}
+          onClick={() =>
+            void navigate({
+              to: '/media',
+              search: {
+                is_background: backgroundOnly ? undefined : 'true',
+                offline_only: effectiveOfflineOnly ? 'true' : undefined,
+              },
+            })
+          }
+          className={cn(
+            'rounded-full border px-3 py-1.5 text-sm font-medium transition-colors',
+            backgroundOnly
+              ? 'border-transparent bg-[var(--color-primary)] text-[var(--color-primary-foreground)]'
+              : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-muted-foreground)] hover:bg-[var(--color-muted)]',
+          )}
+        >
+          {t('media.list.backgroundOnly')}
+        </button>
+        {nativeApp ? (
+          <button
+            type="button"
+            aria-pressed={effectiveOfflineOnly}
+            onClick={() =>
+              void navigate({
+                to: '/media',
+                search: {
+                  is_background: backgroundOnly ? 'true' : undefined,
+                  offline_only: effectiveOfflineOnly ? undefined : 'true',
+                },
+              })
+            }
+            className={cn(
+              'rounded-full border px-3 py-1.5 text-sm font-medium transition-colors',
+              effectiveOfflineOnly
+                ? 'border-transparent bg-[var(--color-primary)] text-[var(--color-primary-foreground)]'
+                : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-muted-foreground)] hover:bg-[var(--color-muted)]',
+            )}
+          >
+            {t('media.list.offlineOnly')}
+          </button>
+        ) : null}
+      </div>
+      <div className="min-h-0">
+      {listIsPending ? <MediaSkeleton /> : null}
+      {listIsError ? <div className="flex flex-col items-center gap-3 py-12 text-center"><p className="text-sm text-[var(--color-muted-foreground)]">{t('media.list.error')}</p><Button variant="outline" onClick={retryList}>{t('hub.error.retry')}</Button></div> : null}
+      {!listIsPending && !listIsError && visibleItems.length === 0 ? (
         <div className="flex flex-col items-center gap-3 py-16 text-center">
-          <p className="text-sm text-[var(--color-muted-foreground)]">{debouncedQ.trim() ? t('media.list.noResults') : backgroundOnly ? t('media.list.noBackgrounds') : selectedTeamId ? t('media.list.filteredEmpty') : t('media.list.empty')}</p>
+          <p className="text-sm text-[var(--color-muted-foreground)]">{debouncedQ.trim() ? t('media.list.noResults') : effectiveOfflineOnly ? t('media.list.noOfflineMedia') : backgroundOnly ? t('media.list.noBackgrounds') : selectedTeamId ? t('media.list.filteredEmpty') : t('media.list.empty')}</p>
           {debouncedQ.trim() ? <Button size="sm" variant="outline" onClick={() => setQInput('')}>{t('hub.empty.clearSearch')}</Button> : null}
         </div>
       ) : null}
-      {!query.isError && items.map((media) => (
+      {!listIsError && visibleItems.map((media) => (
         <MediaRow
           key={media.id}
           media={media}
@@ -158,7 +214,7 @@ export function MediaListView({ backgroundOnly = false }: { backgroundOnly?: boo
           onDelete={() => setDeleteTarget(media)}
         />
       ))}
-      {query.hasNextPage ? <div className="flex justify-center py-4"><Button variant="outline" size="sm" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>{query.isFetchingNextPage ? t('common.load') : t('hub.loadMore')}</Button></div> : null}
+      {!effectiveOfflineOnly && query.hasNextPage ? <div className="flex justify-center py-4"><Button variant="outline" size="sm" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>{query.isFetchingNextPage ? t('common.load') : t('hub.loadMore')}</Button></div> : null}
       </div>
 
       <AlertDialog open={deleteTarget != null} onOpenChange={(open) => !open && setDeleteTarget(null)}>
@@ -251,6 +307,18 @@ function MediaRow({ media, canMove, onPlay, onEdit, onMove, onDelete }: MediaRow
   )
   const canEdit = Boolean(ownerTeam && user?.id && canEditTeamLibrary(ownerTeam, user.id))
   const kind = mediaDisplayKind(media)
+  const openOfflineFolderLabel = (() => {
+    switch (detectOperatingSystem()) {
+      case 'macos':
+        return t('media.actions.openInFinder')
+      case 'windows':
+        return t('media.actions.openInFileExplorer')
+      case 'linux':
+        return t('media.actions.openInFileManager')
+      default:
+        return t('media.actions.openCacheFolder')
+    }
+  })()
   const teamLabel = useMemo(() => {
     if (ownerTeamPending) return null
     if (ownerTeamError || !ownerTeam) return t('setlists.editor.teamUnavailable')
@@ -286,6 +354,11 @@ function MediaRow({ media, canMove, onPlay, onEdit, onMove, onDelete }: MediaRow
     onError: (cause: Error) =>
       toast.error(t('media.actions.removeOfflineCopyFailed'), { description: cause.message }),
   })
+  const openOfflineFolderMutation = useMutation({
+    mutationFn: openOfflineMediaFolder,
+    onError: (cause: Error) =>
+      toast.error(t('media.actions.openCacheFolderFailed'), { description: cause.message }),
+  })
 
   useEffect(() => {
     const updateStatus = () => setOfflineCached(isOfflineMediaItemCached(media.id, offlineAssetIds))
@@ -318,6 +391,7 @@ function MediaRow({ media, canMove, onPlay, onEdit, onMove, onDelete }: MediaRow
           </span>
         </span>
       </button>
+      <OfflineCachedIndicator visible={nativeApp && offlineCached} />
       {canEdit || canCacheOffline ? (
         <HubActionsDrawer
           title={media.title}
@@ -349,6 +423,29 @@ function MediaRow({ media, canMove, onPlay, onEdit, onMove, onDelete }: MediaRow
                     : offlineCached
                       ? t('media.actions.removeOfflineCopy')
                       : t('media.actions.cacheOfflineCopy')}
+              </HubActionItem>
+            ) : null}
+            {nativeApp && offlineCached ? (
+              <HubActionItem
+                disabled={openOfflineFolderMutation.isPending}
+                onSelect={() => openOfflineFolderMutation.mutate()}
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className={HUB_ACTION_ICON_CLASS}
+                  aria-hidden="true"
+                >
+                  <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+                  <path d="M3 10h18" />
+                </svg>
+                {openOfflineFolderLabel}
               </HubActionItem>
             ) : null}
             {canCacheOffline && canEdit ? <HubActionSeparator /> : null}

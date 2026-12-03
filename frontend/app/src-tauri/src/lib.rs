@@ -295,6 +295,7 @@ pub fn run() {
             offline_media::offline_media_asset_path,
             offline_media::remove_offline_media_asset,
             offline_media::clear_offline_media_cache,
+            offline_media::open_offline_media_folder,
             presentation::presentation_displays,
             presentation::presentation_start,
             presentation::presentation_ready,
