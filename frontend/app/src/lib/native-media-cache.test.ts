@@ -11,8 +11,10 @@ vi.mock('@tauri-apps/api/core', () => ({ convertFileSrc, invoke, isTauri }))
 import {
   cacheOfflineMediaItem,
   getOfflineMediaAssetPath,
+  getOfflineMediaItemIds,
   isOfflineMediaItemCached,
   nativeMediaAssetUrl,
+  openOfflineMediaFolder,
   removeOfflineMediaItem,
 } from '@/lib/native-media-cache'
 
@@ -75,5 +77,44 @@ describe('native media cache', () => {
         shared: { path: '/app/media-cache/shared.mp3', mediaIds: ['media-2'] },
       },
     })
+  })
+
+  it('opens the native app media cache folder', async () => {
+    await openOfflineMediaFolder()
+
+    expect(invoke).toHaveBeenCalledWith('open_offline_media_folder')
+  })
+
+  it('marks a media item offline only when every required asset is cached', () => {
+    localStorageMock.setItem(STORAGE_KEY, JSON.stringify({
+      version: 1,
+      assets: {
+        cached: { path: '/app/media-cache/cached.mp4', mediaIds: ['media-1'] },
+      },
+    }))
+
+    expect(isOfflineMediaItemCached('media-1', ['cached'])).toBe(true)
+    expect(isOfflineMediaItemCached('media-1', ['cached', 'missing'])).toBe(false)
+  })
+
+  it('lists unique media ids represented by the native offline cache', () => {
+    localStorageMock.setItem(STORAGE_KEY, JSON.stringify({
+      version: 1,
+      assets: {
+        one: { path: '/app/media-cache/one.mp4', mediaIds: ['media-1', 'media-2'] },
+        two: { path: '/app/media-cache/two.png', mediaIds: ['media-2'] },
+      },
+    }))
+
+    expect(getOfflineMediaItemIds()).toEqual(['media-1', 'media-2'])
+    isTauri.mockReturnValue(false)
+    expect(getOfflineMediaItemIds()).toEqual([])
+  })
+
+  it('rejects opening the media cache folder outside the native app', async () => {
+    isTauri.mockReturnValue(false)
+
+    await expect(openOfflineMediaFolder()).rejects.toThrow(/desktop app/)
+    expect(invoke).not.toHaveBeenCalled()
   })
 })

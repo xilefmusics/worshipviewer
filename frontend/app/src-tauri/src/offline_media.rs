@@ -5,6 +5,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+use std::process::Command;
+
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use cookie::Cookie;
 use reqwest::{Client, redirect::Policy};
@@ -123,6 +126,48 @@ pub fn clear_offline_media_cache(window: WebviewWindow) -> Result<(), String> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error.to_string()),
     }
+}
+
+#[tauri::command]
+pub fn open_offline_media_folder(window: WebviewWindow) -> Result<(), String> {
+    authorize_window(&window)?;
+    let directory = cache_directory(window.app_handle())?;
+    if !directory.is_dir() {
+        return Err("The offline media cache folder is unavailable.".into());
+    }
+    open_in_file_manager(&directory)
+}
+
+#[cfg(target_os = "macos")]
+fn open_in_file_manager(directory: &Path) -> Result<(), String> {
+    Command::new("open")
+        .arg(directory)
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "windows")]
+fn open_in_file_manager(directory: &Path) -> Result<(), String> {
+    Command::new("explorer.exe")
+        .arg(directory)
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(target_os = "linux")]
+fn open_in_file_manager(directory: &Path) -> Result<(), String> {
+    Command::new("xdg-open")
+        .arg(directory)
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
+fn open_in_file_manager(_directory: &Path) -> Result<(), String> {
+    Err("Opening the offline media cache folder is unsupported on this platform.".into())
 }
 
 pub fn find_cached_media_asset_path(
