@@ -725,10 +725,10 @@
         "type": "object"
       },
       "DesktopInstaller": {
-        "description": "One installer that the running server has downloaded and can serve.",
+        "description": "One desktop installer or CLI archive that the running server has downloaded and can serve.",
         "properties": {
           "architecture": {
-            "description": "Tauri architecture suffix, such as `aarch64`, `x64`, or `amd64`.",
+            "description": "Architecture suffix, such as `aarch64`, `x64`, or `amd64`.",
             "type": "string"
           },
           "download_url": {
@@ -761,7 +761,7 @@
         "type": "object"
       },
       "DesktopInstallerCatalog": {
-        "description": "Installer releases available for manual selection on the install page.",
+        "description": "Releases available for manual selection on the install page.",
         "properties": {
           "current_version": {
             "type": "string"
@@ -780,17 +780,19 @@
         "type": "object"
       },
       "DesktopInstallerFormat": {
-        "description": "Installer package format published by the desktop release workflow.",
+        "description": "Package or archive format published for desktop or CLI releases.",
         "enum": [
           "dmg",
           "nsis",
           "deb",
-          "appimage"
+          "appimage",
+          "cli_tar_gz",
+          "cli_zip"
         ],
         "type": "string"
       },
       "DesktopInstallerManifest": {
-        "description": "Installers successfully cached for the frontend's exact release version.",
+        "description": "Downloads successfully cached for the running app's exact release version.",
         "properties": {
           "installers": {
             "items": {
@@ -813,7 +815,7 @@
         "type": "object"
       },
       "DesktopInstallerPlatform": {
-        "description": "Operating system for a published Tauri installer.",
+        "description": "Operating system for a published desktop installer or CLI archive.",
         "enum": [
           "macos",
           "windows",
@@ -822,7 +824,7 @@
         "type": "string"
       },
       "DesktopInstallerRelease": {
-        "description": "A GitHub release and its supported Tauri installer assets.",
+        "description": "A GitHub release and its supported desktop installer and CLI archive assets.",
         "properties": {
           "installers": {
             "items": {
@@ -6786,7 +6788,7 @@
                 }
               }
             },
-            "description": "Published desktop releases and their available installer assets"
+            "description": "Published releases and their available desktop installer and CLI assets"
           }
         },
         "tags": [
@@ -14585,7 +14587,7 @@
       "name": "About"
     },
     {
-      "description": "Persistent native installers and published desktop release catalog.",
+      "description": "Persistent desktop installers and CLI archives from published releases.",
       "externalDocs": {
         "description": "Business logic constraints (markdown in repository).",
         "url": "https://github.com/xilefmusics/worshipviewer/blob/main/docs/business-logic-constraints/installers.md"

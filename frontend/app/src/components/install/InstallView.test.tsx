@@ -62,6 +62,15 @@ const catalog = {
       version: '0.17.0',
       installers: [
         {
+          id: 'cli-macos-x64',
+          platform: 'macos',
+          architecture: 'x64',
+          format: 'cli_tar_gz',
+          filename: 'worshipviewer-cli_0.17.0_x86_64-apple-darwin.tar.gz',
+          download_url:
+            '/api/v1/installers/cli-macos-x64/download',
+        },
+        {
           id: 'windows-x64-nsis',
           platform: 'windows',
           architecture: 'x64',
@@ -189,6 +198,10 @@ describe('InstallView', () => {
     expect(await screen.findByRole('link', { name: 'Windows x64 · NSIS' })).toHaveAttribute(
       'href',
       'https://github.com/xilefmusics/worshipviewer/releases/download/0.17.0/Worship%20Viewer_0.17.0_x64-setup.exe',
+    )
+    expect(await screen.findByRole('link', { name: 'CLI download · macOS x64 (.tar.gz)' })).toHaveAttribute(
+      'href',
+      '/api/v1/installers/cli-macos-x64/download',
     )
     expect(await screen.findByRole('link', { name: 'Linux x64 · AppImage' })).toHaveAttribute(
       'href',

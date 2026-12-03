@@ -1,4 +1,4 @@
-//! Version-matched Tauri installers downloaded from the public GitHub release.
+//! Version-matched desktop installers and CLI archives from the public GitHub release.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -153,7 +153,7 @@ impl InstallerService {
         if !is_plain_release_version(&version) {
             warn!(
                 version = %version,
-                "no matching desktop release installers: app version is not a plain release tag"
+                "no matching release downloads: app version is not a plain release tag"
             );
             self.finish_startup_check(&version).await;
             return;
@@ -298,6 +298,8 @@ impl InstallerService {
             };
             snapshot.files = files;
         }
+        drop(snapshot);
+        *self.catalog.write().await = None;
     }
 
     async fn finish_startup_check(&self, version: &str) {
@@ -371,6 +373,18 @@ impl InstallerService {
             .map(release_to_catalog_entry)
             .filter(|release| !release.installers.is_empty())
             .collect();
+        let cached_ids: std::collections::HashSet<String> =
+            self.snapshot.read().await.files.keys().cloned().collect();
+        for release in &mut releases {
+            if release.version == APP_VERSION {
+                for installer in &mut release.installers {
+                    if cached_ids.contains(&installer.id) {
+                        installer.download_url =
+                            format!("/api/v1/installers/{}/download", installer.id);
+                    }
+                }
+            }
+        }
         releases.sort_by(|left, right| compare_versions(&right.version, &left.version));
         let catalog = DesktopInstallerCatalog {
             current_version: APP_VERSION.to_owned(),
@@ -495,7 +509,7 @@ struct ExpectedAsset {
     suffix: &'static str,
 }
 
-fn expected_assets() -> [ExpectedAsset; 5] {
+fn expected_assets() -> [ExpectedAsset; 9] {
     [
         ExpectedAsset {
             id: "macos-aarch64-dmg",
@@ -531,6 +545,34 @@ fn expected_assets() -> [ExpectedAsset; 5] {
             architecture: "amd64",
             format: DesktopInstallerFormat::Appimage,
             suffix: "_amd64.AppImage",
+        },
+        ExpectedAsset {
+            id: "cli-macos-aarch64",
+            platform: DesktopInstallerPlatform::Macos,
+            architecture: "aarch64",
+            format: DesktopInstallerFormat::CliTarGz,
+            suffix: "_aarch64-apple-darwin.tar.gz",
+        },
+        ExpectedAsset {
+            id: "cli-macos-x64",
+            platform: DesktopInstallerPlatform::Macos,
+            architecture: "x64",
+            format: DesktopInstallerFormat::CliTarGz,
+            suffix: "_x86_64-apple-darwin.tar.gz",
+        },
+        ExpectedAsset {
+            id: "cli-windows-x64",
+            platform: DesktopInstallerPlatform::Windows,
+            architecture: "x64",
+            format: DesktopInstallerFormat::CliZip,
+            suffix: "_x86_64-pc-windows-msvc.zip",
+        },
+        ExpectedAsset {
+            id: "cli-linux-x64",
+            platform: DesktopInstallerPlatform::Linux,
+            architecture: "x64",
+            format: DesktopInstallerFormat::CliTarGz,
+            suffix: "_x86_64-unknown-linux-gnu.tar.gz",
         },
     ]
 }
@@ -631,7 +673,7 @@ pub async fn list_installers(installers: web::Data<InstallerService>) -> HttpRes
     get,
     path = "/api/v1/installers/releases",
     responses(
-        (status = 200, description = "Published desktop releases and their available installer assets", body = DesktopInstallerCatalog)
+        (status = 200, description = "Published releases and their available desktop installer and CLI assets", body = DesktopInstallerCatalog)
     ),
     tag = "Installers"
 )]
@@ -642,7 +684,7 @@ pub async fn list_installer_releases(
     match installers.release_catalog().await {
         Ok(catalog) => Ok(HttpResponse::Ok().json(catalog)),
         Err(err) => {
-            warn!(error = %err, "could not list GitHub desktop installer releases");
+            warn!(error = %err, "could not list GitHub release downloads");
             Err(AppError::Internal(err))
         }
     }
@@ -776,7 +818,7 @@ mod tests {
             assets,
         });
 
-        assert_eq!(entry.installers.len(), 5);
+        assert_eq!(entry.installers.len(), 9);
         assert!(entry.installers.iter().all(|installer| {
             installer
                 .download_url
@@ -845,7 +887,16 @@ mod tests {
             current_version: "0.17.0".into(),
             releases: vec![DesktopInstallerRelease {
                 version: "0.16.0".into(),
-                installers: vec![],
+                installers: vec![DesktopInstaller {
+                    id: "cli-linux-x64".into(),
+                    platform: DesktopInstallerPlatform::Linux,
+                    architecture: "x64".into(),
+                    format: DesktopInstallerFormat::CliTarGz,
+                    filename: "worshipviewer-cli_0.16.0_x86_64-unknown-linux-gnu.tar.gz".into(),
+                    download_url:
+                        "https://github.com/example/worshipviewer-cli_0.16.0_x86_64-unknown-linux-gnu.tar.gz"
+                            .into(),
+                }],
             }],
         };
         *service.catalog.write().await = Some((Instant::now(), catalog));
@@ -867,24 +918,26 @@ mod tests {
         let body: serde_json::Value = actix_test::read_body_json(response).await;
         assert_eq!(body["current_version"], "0.17.0");
         assert_eq!(body["releases"][0]["version"], "0.16.0");
+        assert_eq!(body["releases"][0]["installers"][0]["id"], "cli-linux-x64");
+        assert_eq!(body["releases"][0]["installers"][0]["format"], "cli_tar_gz");
     }
 
     #[actix_web::test]
     async fn manifest_lists_cached_assets_and_download_serves_as_attachment() {
         let dir = tempfile::tempdir().expect("temp dir");
-        let path = dir.path().join("installer.dmg");
+        let path = dir.path().join("cli.tar.gz");
         tokio::fs::write(&path, b"installer bytes")
             .await
             .expect("write installer");
         let service = InstallerService::with_file_for_test(
             "0.17.0",
             DesktopInstaller {
-                id: "macos-aarch64-dmg".into(),
-                platform: DesktopInstallerPlatform::Macos,
-                architecture: "aarch64".into(),
-                format: DesktopInstallerFormat::Dmg,
-                filename: "Worship Viewer_0.17.0_aarch64.dmg".into(),
-                download_url: "/api/v1/installers/macos-aarch64-dmg/download".into(),
+                id: "cli-linux-x64".into(),
+                platform: DesktopInstallerPlatform::Linux,
+                architecture: "x64".into(),
+                format: DesktopInstallerFormat::CliTarGz,
+                filename: "worshipviewer-cli_0.17.0_x86_64-unknown-linux-gnu.tar.gz".into(),
+                download_url: "/api/v1/installers/cli-linux-x64/download".into(),
             },
             path,
         );
@@ -906,19 +959,19 @@ mod tests {
         assert_eq!(manifest.status(), StatusCode::OK);
         let manifest_body: serde_json::Value = actix_test::read_body_json(manifest).await;
         assert_eq!(manifest_body["status"], "ready");
-        assert_eq!(manifest_body["installers"][0]["id"], "macos-aarch64-dmg");
+        assert_eq!(manifest_body["installers"][0]["id"], "cli-linux-x64");
 
         let download = actix_test::call_service(
             &app,
             actix_test::TestRequest::get()
-                .uri("/installers/macos-aarch64-dmg/download")
+                .uri("/installers/cli-linux-x64/download")
                 .to_request(),
         )
         .await;
         assert_eq!(download.status(), StatusCode::OK);
         assert_eq!(
             download.headers().get("content-disposition").unwrap(),
-            "attachment; filename=\"Worship Viewer_0.17.0_aarch64.dmg\""
+            "attachment; filename=\"worshipviewer-cli_0.17.0_x86_64-unknown-linux-gnu.tar.gz\""
         );
         assert_eq!(
             actix_test::read_body(download).await.as_ref(),
