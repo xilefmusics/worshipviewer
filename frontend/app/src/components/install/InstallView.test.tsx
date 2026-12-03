@@ -152,6 +152,22 @@ describe('InstallView', () => {
     )
   })
 
+  it('falls back to the latest release when the current manifest has no Windows installer', async () => {
+    fetchDesktopInstallerManifest.mockResolvedValue({ ...manifest, installers: [] })
+    await renderInstallView(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+      'Win32',
+    )
+
+    expect(
+      await screen.findByText('Using installers from the latest published release (0.17.0).'),
+    ).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Download Windows installer' })).toHaveAttribute(
+      'href',
+      'https://github.com/xilefmusics/worshipviewer/releases/download/0.17.0/Worship%20Viewer_0.17.0_x64-setup.exe',
+    )
+  })
+
   it('keeps the PWA choice and hides native downloads on unsupported devices', async () => {
     await renderInstallView(
       'Mozilla/5.0 (Linux; Android 15; Pixel 9) Mobile',

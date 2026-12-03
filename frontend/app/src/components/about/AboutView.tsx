@@ -1,13 +1,15 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { getVersion } from '@tauri-apps/api/app'
+import { isTauri } from '@tauri-apps/api/core'
 import { useTranslation } from 'react-i18next'
 
 import { api } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { LEGAL_EXTERNAL_LINKS } from '@/lib/legal-external-links'
 import { detectBrowser, detectOperatingSystem } from '@/lib/platform'
 import { usePwaUpdate } from '@/pwa/pwa-update-context'
-import { isTauri } from '@tauri-apps/api/core'
 
 export function AboutView() {
   const { t } = useTranslation()
@@ -65,6 +67,9 @@ export function AboutView() {
           className="size-16 rounded-2xl shadow-[var(--shadow-elevated)]"
         />
         <h1 className="text-lg font-semibold text-[var(--color-foreground)]">{t('about.appName')}</h1>
+        <p className="max-w-xl text-sm text-[var(--color-muted-foreground)]">
+          {t('about.description')}
+        </p>
       </div>
 
       <Card>
@@ -90,24 +95,6 @@ export function AboutView() {
           </dl>
         </CardContent>
       </Card>
-
-      {nativeApp ? (
-        <Card>
-          <CardHeader className="p-4 pb-3">
-            <CardTitle className="text-base">{t('about.desktopUpdate')}</CardTitle>
-          </CardHeader>
-          <CardContent className="p-4 pt-0">
-            <a
-              className="text-sm font-medium text-[var(--color-primary)] underline underline-offset-2"
-              href="https://github.com/xilefmusics/worshipviewer/releases/latest"
-              target="_blank"
-              rel="noreferrer"
-            >
-              {t('about.desktopReleases')}
-            </a>
-          </CardContent>
-        </Card>
-      ) : null}
 
       <Card>
         <CardHeader className="p-4 pb-3">
@@ -142,6 +129,48 @@ export function AboutView() {
           ) : null}
         </CardContent>
       </Card>
+
+      <Card>
+        <CardHeader className="p-4 pb-3">
+          <CardTitle className="text-base">{t('about.quickLinks')}</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-wrap items-center gap-x-4 gap-y-2 p-4 pt-0">
+          <Button asChild variant="outline">
+            <Link to="/install">{t('about.installPageLink')}</Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link to="/settings" search={{ tab: 'connections' }}>
+              {t('about.connectionsLink')}
+            </Link>
+          </Button>
+          {LEGAL_EXTERNAL_LINKS.map(({ key, href }) => (
+            <Button key={href} asChild variant="outline">
+              <a href={href} target="_blank" rel="noopener noreferrer">
+                {t(key)}
+              </a>
+            </Button>
+          ))}
+        </CardContent>
+      </Card>
+
+      {nativeApp ? (
+        <Card>
+          <CardHeader className="p-4 pb-3">
+            <CardTitle className="text-base">{t('about.desktopUpdate')}</CardTitle>
+          </CardHeader>
+          <CardContent className="p-4 pt-0">
+            <a
+              className="text-sm font-medium text-[var(--color-primary)] underline underline-offset-2"
+              href="https://github.com/xilefmusics/worshipviewer/releases/latest"
+              target="_blank"
+              rel="noreferrer"
+            >
+              {t('about.desktopReleases')}
+            </a>
+          </CardContent>
+        </Card>
+      ) : null}
+
     </div>
   )
 }

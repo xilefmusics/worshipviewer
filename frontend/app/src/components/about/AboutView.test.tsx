@@ -1,5 +1,18 @@
 import { cleanup, screen, waitFor } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({
+    children,
+    to,
+    search,
+  }: {
+    children: ReactNode
+    to: string
+    search?: { tab?: string }
+  }) => <a href={search?.tab ? `${to}?tab=${search.tab}` : to}>{children}</a>,
+}))
 
 import { AboutView } from '@/components/about/AboutView'
 import { renderWithProviders } from '@/test/renderWithProviders'
@@ -87,5 +100,27 @@ describe('AboutView version metadata', () => {
     await waitFor(() => expect(valueFor('Server version')).toHaveTextContent('Unavailable'))
     expect(valueFor('Client version')).toHaveTextContent(__APP_VERSION__)
     expect(valueFor('Operating system')).toHaveTextContent('macOS')
+  })
+
+  it('shows useful install, connection, and legal links as button-styled links', async () => {
+    renderWithProviders(<AboutView />)
+
+    expect(await screen.findByRole('link', { name: 'Install page' })).toHaveAttribute(
+      'href',
+      '/install',
+    )
+    expect(screen.getByRole('link', { name: 'Connections settings' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Imprint' })).toHaveAttribute(
+      'href',
+      'https://worshipviewer.com/imprint',
+    )
+    expect(screen.getByRole('link', { name: 'Privacy' })).toHaveAttribute(
+      'href',
+      'https://worshipviewer.com/privacy',
+    )
+    expect(screen.getByRole('link', { name: 'Terms' })).toHaveAttribute(
+      'href',
+      'https://worshipviewer.com/terms',
+    )
   })
 })
