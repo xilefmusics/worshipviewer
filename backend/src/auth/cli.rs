@@ -30,6 +30,7 @@ const CLI_CLIENT_NAME: &str = "Worship Viewer CLI";
 #[utoipa::path(
     get,
     path = "/auth/cli/authorize",
+    operation_id = "cli_authorize",
     params(CliAuthorizeQuery),
     responses(
         (status = 302, description = "Redirects to the browser consent page; login is requested first when needed"),

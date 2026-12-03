@@ -1164,7 +1164,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get: operations["authorize"];
+        get: operations["cli_authorize"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9851,7 +9851,7 @@ export interface operations {
             };
         };
     };
-    authorize: {
+    cli_authorize: {
         parameters: {
             query: {
                 /** @description Ephemeral loopback callback URI bound to the authorization code. */

@@ -14134,7 +14134,7 @@
     },
     "/auth/cli/authorize": {
       "get": {
-        "operationId": "authorize",
+        "operationId": "cli_authorize",
         "parameters": [
           {
             "description": "Ephemeral loopback callback URI bound to the authorization code.",
