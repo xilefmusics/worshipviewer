@@ -15,6 +15,7 @@ import { usePwaInstall } from '@/pwa/pwa-install-context'
 const appVersion = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.0.0-dev'
 const manifestQueryKey = ['desktop-installers', appVersion] as const
 const catalogQueryKey = ['desktop-installer-releases'] as const
+const latestReleaseUrl = 'https://github.com/xilefmusics/worshipviewer/releases/latest'
 
 function installerDownload(installer: DesktopInstaller, label: string) {
   return (
@@ -26,7 +27,10 @@ function installerDownload(installer: DesktopInstaller, label: string) {
   )
 }
 
-function catalogInstallerLabel(installer: DesktopInstaller, t: ReturnType<typeof useTranslation>['t']) {
+function catalogInstallerLabel(
+  installer: DesktopInstaller,
+  t: ReturnType<typeof useTranslation>['t'],
+) {
   const platform = {
     macos: t('install.platformMacos'),
     windows: t('install.platformWindows'),
@@ -47,6 +51,20 @@ function catalogInstallerLabel(installer: DesktopInstaller, t: ReturnType<typeof
   return t('install.catalogInstaller', { platform, architecture, format })
 }
 
+function nativeInstallerLabel(
+  installer: DesktopInstaller,
+  t: ReturnType<typeof useTranslation>['t'],
+) {
+  const labels: Record<string, string> = {
+    'macos-aarch64-dmg': t('install.macAppleSilicon'),
+    'macos-x64-dmg': t('install.macIntel'),
+    'windows-x64-nsis': t('install.windowsDownload'),
+    'linux-amd64-deb': t('install.linuxDeb'),
+    'linux-amd64-appimage': t('install.linuxAppImage'),
+  }
+  return labels[installer.id] ?? catalogInstallerLabel(installer, t)
+}
+
 export function InstallView() {
   const { t } = useTranslation()
   const { openInstall } = usePwaInstall()
@@ -61,25 +79,30 @@ export function InstallView() {
       return status === 'ready' || status === 'unavailable' ? false : 1_500
     },
   })
-  const catalogQuery = useQuery({
-    queryKey: catalogQueryKey,
-    queryFn: fetchDesktopInstallerCatalog,
-    enabled: showCatalog,
-    staleTime: 10 * 60_000,
-  })
-
   const availableInstallers = manifest?.installers ?? []
   const platformInstallers = platform
     ? availableInstallers.filter((installer) => installer.platform === platform)
     : []
-  const macArm = platformInstallers.find((installer) => installer.id === 'macos-aarch64-dmg')
-  const macIntel = platformInstallers.find((installer) => installer.id === 'macos-x64-dmg')
-  const windows = platformInstallers.find((installer) => installer.id === 'windows-x64-nsis')
-  const linuxDeb = platformInstallers.find((installer) => installer.id === 'linux-amd64-deb')
-  const linuxAppImage = platformInstallers.find(
-    (installer) => installer.id === 'linux-amd64-appimage',
-  )
-  const visibleInstallerIds = new Set(platformInstallers.map((installer) => installer.id))
+  const catalogQuery = useQuery({
+    queryKey: catalogQueryKey,
+    queryFn: fetchDesktopInstallerCatalog,
+    enabled:
+      showCatalog || (manifest?.status !== 'checking' && platformInstallers.length === 0),
+    staleTime: 10 * 60_000,
+  })
+
+  const catalog = catalogQuery.data
+  const latestRelease =
+    catalog?.releases.find((release) => release.version === catalog.current_version) ??
+    catalog?.releases[0]
+  const latestPlatformInstallers = latestRelease?.installers.filter(
+    (installer) => installer.platform === platform,
+  ) ?? []
+  const usingLatestRelease =
+    platformInstallers.length === 0 && latestPlatformInstallers.length > 0
+  const nativeInstallers =
+    platformInstallers.length > 0 ? platformInstallers : latestPlatformInstallers
+  const visibleInstallerIds = new Set(nativeInstallers.map((installer) => installer.id))
   const catalogReleases = (catalogQuery.data?.releases ?? [])
     .map((release) => ({
       ...release,
@@ -91,6 +114,25 @@ export function InstallView() {
       ),
     }))
     .filter((release) => release.installers.length > 0)
+  const nativeBenefits = (
+    <div className="mt-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/30 p-3">
+      <p className="text-sm font-semibold">{t('install.chooseThisIf')}</p>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-[var(--color-muted-foreground)]">
+        <li>{t('install.nativeBenefitOffline')}</li>
+        <li>{t('install.nativeBenefitPresentation')}</li>
+        <li>{t('install.nativeBenefitAudio')}</li>
+      </ul>
+    </div>
+  )
+  const pwaBenefits = (
+    <div className="mt-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-muted)]/30 p-3">
+      <p className="text-sm font-semibold">{t('install.chooseThisIf')}</p>
+      <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-[var(--color-muted-foreground)]">
+        <li>{t('install.pwaBenefitSimple')}</li>
+        <li>{t('install.pwaBenefitUpdates')}</li>
+      </ul>
+    </div>
+  )
 
   return (
     <div className="flex w-full min-w-0 flex-col gap-4">
@@ -111,10 +153,14 @@ export function InstallView() {
       <div className="grid min-w-0 gap-4 md:grid-cols-2">
         <Card>
           <CardHeader className="p-4 pb-3">
+            <p className="text-xs font-medium text-[var(--color-muted-foreground)]">
+              {t('install.optionLabel', { number: 1 })}
+            </p>
             <CardTitle className="flex items-center gap-2 text-base">
               {t('install.pwaTitle')}
             </CardTitle>
             <CardDescription>{t('install.pwaDescription')}</CardDescription>
+            {pwaBenefits}
           </CardHeader>
           <CardContent className="flex flex-col items-start gap-3 p-4 pt-0">
             <p className="text-xs text-[var(--color-muted-foreground)]">
@@ -126,43 +172,50 @@ export function InstallView() {
           </CardContent>
         </Card>
 
-        {platformInstallers.length > 0 ? (
+        {nativeInstallers.length > 0 ? (
           <Card>
             <CardHeader className="p-4 pb-3">
+              <p className="text-xs font-medium text-[var(--color-muted-foreground)]">
+                {t('install.optionLabel', { number: 2 })}
+              </p>
               <CardTitle className="flex items-center gap-2 text-base">
                 {t('install.nativeTitle')}
               </CardTitle>
               <CardDescription>{t('install.nativeDescription')}</CardDescription>
+              {nativeBenefits}
             </CardHeader>
             <CardContent className="flex flex-col items-start gap-2 p-4 pt-0">
               <p className="text-xs text-[var(--color-muted-foreground)]">
-                {t('install.version', { version: manifest?.version ?? appVersion })}
+                {usingLatestRelease
+                  ? t('install.latestReleaseFallback', { version: latestRelease?.version })
+                  : t('install.version', { version: manifest?.version ?? appVersion })}
               </p>
-              {macArm
-                ? installerDownload(macArm, t('install.macAppleSilicon'))
-                : null}
-              {macIntel ? installerDownload(macIntel, t('install.macIntel')) : null}
-              {windows ? installerDownload(windows, t('install.windowsDownload')) : null}
-              {linuxDeb ? installerDownload(linuxDeb, t('install.linuxDeb')) : null}
-              {linuxAppImage
-                ? installerDownload(linuxAppImage, t('install.linuxAppImage'))
-                : null}
+              {nativeInstallers.map((installer) =>
+                installerDownload(installer, nativeInstallerLabel(installer, t)),
+              )}
             </CardContent>
           </Card>
         ) : (
           <Card>
             <CardHeader className="p-4 pb-3">
+              <p className="text-xs font-medium text-[var(--color-muted-foreground)]">
+                {t('install.optionLabel', { number: 2 })}
+              </p>
               <CardTitle className="text-base">{t('install.nativeTitle')}</CardTitle>
               <CardDescription>{t('install.nativeDescription')}</CardDescription>
+              {nativeBenefits}
             </CardHeader>
-            <CardContent className="p-4 pt-0">
+            <CardContent className="flex flex-col items-start gap-3 p-4 pt-0">
               <p className="text-xs text-[var(--color-muted-foreground)]" aria-live="polite">
-                {manifest?.status === 'checking'
-                  ? t('install.checking')
-                  : platform === null
-                    ? t('install.unsupportedPlatform')
-                    : t('install.nativeUnavailable')}
+                {platform === null
+                  ? t('install.unsupportedPlatform')
+                  : catalogQuery.isFetching
+                    ? t('install.checking')
+                    : t('install.latestReleaseHelp')}
               </p>
+              <Button asChild variant="outline">
+                <a href={latestReleaseUrl}>{t('install.latestReleaseLink')}</a>
+              </Button>
             </CardContent>
           </Card>
         )}
@@ -190,17 +243,17 @@ export function InstallView() {
             </p>
           ) : null}
           {catalogReleases.map((release) => (
-              <section key={release.version} className="flex flex-col gap-2">
-                <h2 className="text-sm font-medium text-[var(--color-foreground)]">
-                  {t('install.releaseVersion', { version: release.version })}
-                  {release.isCurrent ? ` · ${t('install.currentRelease')}` : ''}
-                </h2>
-                <div className="flex flex-wrap gap-2">
-                  {release.installers.map((installer) =>
-                    installerDownload(installer, catalogInstallerLabel(installer, t)),
-                  )}
-                </div>
-              </section>
+            <section key={release.version} className="flex flex-col gap-2">
+              <h2 className="text-sm font-medium text-[var(--color-foreground)]">
+                {t('install.releaseVersion', { version: release.version })}
+                {release.isCurrent ? ` · ${t('install.currentRelease')}` : ''}
+              </h2>
+              <div className="flex flex-wrap gap-2">
+                {release.installers.map((installer) =>
+                  installerDownload(installer, catalogInstallerLabel(installer, t)),
+                )}
+              </div>
+            </section>
           ))}
           {catalogQuery.data && catalogReleases.length === 0 ? (
             <p className="text-sm text-[var(--color-muted-foreground)]">

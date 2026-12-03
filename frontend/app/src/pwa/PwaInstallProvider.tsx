@@ -5,10 +5,13 @@ import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
 import {
+  detectBrowser,
+  detectOperatingSystem,
   isAndroidChrome,
   isAndroidFirefox,
   isIosOrIpadosDevice,
   isMacDesktopSafari,
+  type OperatingSystem,
 } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 import {
@@ -32,6 +35,8 @@ export function PwaInstallProvider({ children }: { children: React.ReactNode }) 
   const isMacSafari = useMemo(() => isMacDesktopSafari(), [])
   const androidChrome = useMemo(() => isAndroidChrome(), [])
   const androidFirefox = useMemo(() => isAndroidFirefox(), [])
+  const browser = useMemo(() => detectBrowser(), [])
+  const operatingSystem = useMemo(() => detectOperatingSystem(), [])
 
   useEffect(() => {
     const onBip = (e: Event) => {
@@ -49,6 +54,8 @@ export function PwaInstallProvider({ children }: { children: React.ReactNode }) 
       isAndroidChrome: androidChrome,
       isAndroidFirefox: androidFirefox,
       hasNativePrompt: Boolean(deferredPromptRef.current),
+      browser,
+      operatingSystem,
     })
     if (action.type === 'native-prompt') {
       const p = deferredPromptRef.current
@@ -65,7 +72,7 @@ export function PwaInstallProvider({ children }: { children: React.ReactNode }) 
     }
     setHelpKind(action.kind)
     setHelpOpen(true)
-  }, [androidChrome, androidFirefox, isIos, isMacSafari])
+  }, [androidChrome, androidFirefox, browser, isIos, isMacSafari, operatingSystem])
 
   const value = useMemo(() => ({ openInstall }), [openInstall])
 
@@ -147,7 +154,11 @@ export function PwaInstallProvider({ children }: { children: React.ReactNode }) 
                         setDragOffset(0)
                       }}
                     />
-                    <InstallHelpCopy kind={helpKind} />
+                    <InstallHelpCopy
+                      kind={helpKind}
+                      browser={browser}
+                      operatingSystem={operatingSystem}
+                    />
                     <div className="flex justify-end">
                       <Dialog.Close asChild>
                         <Button type="button" variant="outline">
@@ -165,16 +176,29 @@ export function PwaInstallProvider({ children }: { children: React.ReactNode }) 
     </PwaInstallContext.Provider>
   )
 }
-function InstallHelpCopy({ kind }: { kind: PwaInstallHelpKind }) {
+function InstallHelpCopy({
+  kind,
+  browser,
+  operatingSystem,
+}: {
+  kind: PwaInstallHelpKind
+  browser: string
+  operatingSystem: OperatingSystem
+}) {
   const { t } = useTranslation()
   const titleClass = 'text-base font-semibold text-[var(--color-foreground)]'
   const stepsClass = 'list-decimal space-y-2 pl-5 text-sm text-[var(--color-foreground)]'
   const bodyClass = 'text-sm text-[var(--color-muted-foreground)]'
+  const operatingSystemName = t(`about.operatingSystems.${operatingSystem}`)
+  const recommendedBrowser = t(`pwa.install.recommendedBrowsers.${operatingSystem}`)
 
   if (kind === 'ios') {
     return (
       <>
         <Dialog.Title className={titleClass}>{t('pwa.install.iosTitle')}</Dialog.Title>
+        {browser === 'Safari' ? null : (
+          <p className={bodyClass}>{t('pwa.install.iosRecommendation', { browser })}</p>
+        )}
         <ol className={stepsClass}>
           <li>{t('pwa.install.iosStep1')}</li>
           <li>{t('pwa.install.iosStep2')}</li>
@@ -207,11 +231,60 @@ function InstallHelpCopy({ kind }: { kind: PwaInstallHelpKind }) {
       </>
     )
   }
+  if (kind === 'androidOther') {
+    return (
+      <>
+        <Dialog.Title className={titleClass}>{t('pwa.install.androidOtherTitle')}</Dialog.Title>
+        <p className={bodyClass}>{t('pwa.install.androidOtherBody', { browser })}</p>
+      </>
+    )
+  }
   if (kind === 'safariMac') {
     return (
       <>
         <Dialog.Title className={titleClass}>{t('pwa.install.safariMacTitle')}</Dialog.Title>
         <p className={bodyClass}>{t('pwa.install.safariMacBody')}</p>
+      </>
+    )
+  }
+  if (kind === 'desktopChrome') {
+    return (
+      <>
+        <Dialog.Title className={titleClass}>
+          {t('pwa.install.desktopChromeTitle', { operatingSystem: operatingSystemName })}
+        </Dialog.Title>
+        <ol className={stepsClass}>
+          <li>{t('pwa.install.desktopChromeStep1')}</li>
+          <li>{t('pwa.install.desktopChromeStep2')}</li>
+          <li>{t('pwa.install.desktopChromeStep3')}</li>
+        </ol>
+      </>
+    )
+  }
+  if (kind === 'desktopEdge') {
+    return (
+      <>
+        <Dialog.Title className={titleClass}>
+          {t('pwa.install.desktopEdgeTitle', { operatingSystem: operatingSystemName })}
+        </Dialog.Title>
+        <ol className={stepsClass}>
+          <li>{t('pwa.install.desktopEdgeStep1')}</li>
+          <li>{t('pwa.install.desktopEdgeStep2')}</li>
+          <li>{t('pwa.install.desktopEdgeStep3')}</li>
+        </ol>
+      </>
+    )
+  }
+  if (kind === 'desktopOther') {
+    return (
+      <>
+        <Dialog.Title className={titleClass}>{t('pwa.install.desktopOtherTitle')}</Dialog.Title>
+        <p className={bodyClass}>
+          {t('pwa.install.desktopOtherBody', {
+            operatingSystem: operatingSystemName,
+            recommendedBrowser,
+          })}
+        </p>
       </>
     )
   }
