@@ -11,7 +11,7 @@ use crate::output::OutputFormat;
     about = "AI-friendly CLI for the Worship Viewer REST API",
     long_about = "Talk to Worship Viewer from the terminal. Output is JSON by default when \
                   piped; use --output pretty for human-readable output on a TTY.\n\n\
-                  Authenticate with --sso-session, --bearer-token, or `auth otp-verify`. \
+                  Authenticate with `auth login`, --sso-session, --bearer-token, or `auth otp-verify`. \
                   Configure defaults in ~/.worshipviewer/config.toml.\n\n\
                   Examples:\n  \
                   worshipviewer songs list --q grace --sort relevance\n  \
@@ -85,7 +85,7 @@ pub enum Command {
     About,
     /// Fetch or inspect the live OpenAPI schema.
     Schema(SchemaArgs),
-    /// OTP authentication, browser impersonation, and logout.
+    /// Browser login, OTP authentication, browser impersonation, and logout.
     Auth {
         #[command(subcommand)]
         command: AuthCommand,
@@ -230,6 +230,8 @@ pub enum SchemaCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum AuthCommand {
+    /// Sign in through the Worship Viewer browser and cache a 12-hour CLI session.
+    Login,
     OtpRequest {
         #[arg(long, help = "JSON body, e.g. {\"email\":\"you@example.com\"}")]
         json: String,

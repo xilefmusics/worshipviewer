@@ -7,6 +7,7 @@ All notable changes to Worship Viewer are documented here. The format follows [K
 - Add native media-library actions to save uploaded media files in the app's local data folder for offline playback and remove saved copies.
 - Add desktop presentation controls for external displays and shareable windows, including OS-managed wireless extended displays.
 - Use rounded corners for the native desktop app icon.
+- Add browser-approved 12-hour Worship Viewer CLI sessions with local credential caching and logout revocation.
 
 ### Added
 

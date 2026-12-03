@@ -44,6 +44,15 @@
     "allow": "Allow access",
     "actionFailed": "Could not complete this request. Reload the page and try again."
   },
+  "cliConsent": {
+    "title": "Connect Worship Viewer CLI?",
+    "description": "Review the access the command-line app is requesting.",
+    "loadFailed": "This authorization request expired or could not be loaded.",
+    "access": "For 12 hours, the CLI can read and change content your account can access and use any administrative features available to you.",
+    "allow": "Allow CLI access",
+    "deny": "Cancel",
+    "actionFailed": "Could not complete this request. Reload the page and try again."
+  },
   "home": {
     "stubTitle": "Welcome",
     "stubBody": "You are signed in. Library lists are coming in the next milestone.",

@@ -30,6 +30,7 @@ import { Route as HubSongsRouteImport } from './routes/_hub/songs'
 import { Route as HubTeamsRouteImport } from './routes/_hub/teams'
 import { Route as HubTermsRouteImport } from './routes/_hub/terms'
 import { Route as HubUgcRouteImport } from './routes/_hub/ugc'
+import { Route as CliConsentRouteImport } from './routes/cli.consent'
 import { Route as OauthConsentRouteImport } from './routes/oauth.consent'
 import { Route as PlayerIndexRouteImport } from './routes/player/index'
 import { Route as PlayerOutputRouteImport } from './routes/player/output'
@@ -151,6 +152,11 @@ const HubUgcRoute = HubUgcRouteImport.update({
   path: '/ugc',
   getParentRoute: () => HubRoute,
 } as any)
+const CliConsentRoute = CliConsentRouteImport.update({
+  id: '/cli/consent',
+  path: '/cli/consent',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const OauthConsentRoute = OauthConsentRouteImport.update({
   id: '/oauth/consent',
   path: '/oauth/consent',
@@ -254,6 +260,7 @@ export interface FileRoutesByFullPath {
   '/teams': typeof HubTeamsRouteWithChildren
   '/terms': typeof HubTermsRoute
   '/ugc': typeof HubUgcRoute
+  '/cli/consent': typeof CliConsentRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/player/output': typeof PlayerOutputRoute
   '/rooms/$roomId': typeof RoomsRoomIdRoute
@@ -290,6 +297,7 @@ export interface FileRoutesByTo {
   '/teams': typeof HubTeamsRouteWithChildren
   '/terms': typeof HubTermsRoute
   '/ugc': typeof HubUgcRoute
+  '/cli/consent': typeof CliConsentRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/player/output': typeof PlayerOutputRoute
   '/rooms/$roomId': typeof RoomsRoomIdRoute
@@ -329,6 +337,7 @@ export interface FileRoutesById {
   '/_hub/teams': typeof HubTeamsRouteWithChildren
   '/_hub/terms': typeof HubTermsRoute
   '/_hub/ugc': typeof HubUgcRoute
+  '/cli/consent': typeof CliConsentRoute
   '/oauth/consent': typeof OauthConsentRoute
   '/player/output': typeof PlayerOutputRoute
   '/rooms/$roomId': typeof RoomsRoomIdRoute
@@ -369,6 +378,7 @@ export interface FileRouteTypes {
     | '/teams'
     | '/terms'
     | '/ugc'
+    | '/cli/consent'
     | '/oauth/consent'
     | '/player/output'
     | '/rooms/$roomId'
@@ -405,6 +415,7 @@ export interface FileRouteTypes {
     | '/teams'
     | '/terms'
     | '/ugc'
+    | '/cli/consent'
     | '/oauth/consent'
     | '/player/output'
     | '/rooms/$roomId'
@@ -443,6 +454,7 @@ export interface FileRouteTypes {
     | '/_hub/teams'
     | '/_hub/terms'
     | '/_hub/ugc'
+    | '/cli/consent'
     | '/oauth/consent'
     | '/player/output'
     | '/rooms/$roomId'
@@ -469,6 +481,7 @@ export interface RootRouteChildren {
   JoinRoute: typeof JoinRoute
   LoginRoute: typeof LoginRoute
   LogoutRoute: typeof LogoutRoute
+  CliConsentRoute: typeof CliConsentRoute
   OauthConsentRoute: typeof OauthConsentRoute
   RoomsRoomIdRoute: typeof RoomsRoomIdRoute
   RoomsInviteRoute: typeof RoomsInviteRouteWithChildren
@@ -622,6 +635,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/ugc'
       preLoaderRoute: typeof HubUgcRouteImport
       parentRoute: typeof HubRoute
+    }
+    '/cli/consent': {
+      id: '/cli/consent'
+      path: '/cli/consent'
+      fullPath: '/cli/consent'
+      preLoaderRoute: typeof CliConsentRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/oauth/consent': {
       id: '/oauth/consent'
@@ -888,6 +908,7 @@ const rootRouteChildren: RootRouteChildren = {
   JoinRoute: JoinRoute,
   LoginRoute: LoginRoute,
   LogoutRoute: LogoutRoute,
+  CliConsentRoute: CliConsentRoute,
   OauthConsentRoute: OauthConsentRoute,
   RoomsRoomIdRoute: RoomsRoomIdRoute,
   RoomsInviteRoute: RoomsInviteRouteWithChildren,

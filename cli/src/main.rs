@@ -1,7 +1,9 @@
 use clap::Parser;
 
+mod auth_flow;
 mod commands;
 mod config;
+mod credentials;
 mod handlers;
 mod http_extra;
 mod list_fetch;

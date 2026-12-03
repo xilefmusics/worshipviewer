@@ -24,6 +24,14 @@ Session lifecycle (including **BLC-SESS-010** expired rows that stay in the DB u
 - **BLC-AUTH-OIDC-007:** **`POST /auth/native/exchange`** requires the handoff code, original state, and PKCE verifier. It MUST atomically consume the code only when state, challenge, and expiry match, then set the normal `HttpOnly` session cookie without returning a session token in JSON. Invalid, expired, replayed, or mismatched codes yield **401**.
 - **BLC-AUTH-OIDC-008:** When the identity provider returns an authorization error for a native login, **`GET /auth/callback`** redirects to the fixed desktop callback with a generic failure marker and the app state. It MUST NOT create a session or include provider error details in the deep link.
 
+## CLI browser authorization
+
+- **BLC-AUTH-CLI-001:** **`GET /auth/cli/authorize`** accepts a CLI-generated state, S256 PKCE challenge, and loopback callback URI only. The callback MUST be HTTP on `127.0.0.1`, `localhost`, or `[::1]`, include an explicit port and the fixed `/callback` path, and contain no user info, query, or fragment. The pending request expires after 10 minutes.
+- **BLC-AUTH-CLI-002:** The browser consent request MUST require an active Worship Viewer browser session and an explicit allow/deny decision. When no session exists, the frontend redirects through normal sign-in and returns to the same consent request. Consent mutations require a same-origin `Origin`.
+- **BLC-AUTH-CLI-003:** Approval creates a random, single-use authorization code bound to the approving user, callback URI, state, and PKCE challenge. The database stores only the SHA-256 code hash. Codes expire after 2 minutes and are atomically consumed only when all bindings match.
+- **BLC-AUTH-CLI-004:** **`POST /auth/cli/exchange`** creates a separate normal Worship Viewer session with the user's current API permissions and a fixed 12-hour expiry. It returns the opaque session id only in a no-store response to the CLI exchange; it MUST NOT appear in browser URLs, pages, logs, or audit fields. The standard REST API authorization and ACL checks continue to apply.
+- **BLC-AUTH-CLI-005:** CLI logout revokes the active server session and removes the matching local cached credential. An expired or revoked CLI session cannot be renewed; the user must authorize again.
+
 ## Email OTP
 
 - **BLC-AUTH-OTP-001:** **`POST /auth/otp/request`** stores a short-lived hashed code and sends it out-of-band. Per-IP rate limits apply (see server **`auth_rate_limit_*`** settings).

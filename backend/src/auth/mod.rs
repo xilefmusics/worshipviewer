@@ -1,3 +1,4 @@
+pub mod cli;
 pub mod context;
 pub mod impersonation;
 pub mod middleware;

@@ -13,7 +13,7 @@ use tracing::warn;
 
 pub use super::authorization_bearer;
 use super::impersonation;
-use super::{oidc, otp};
+use super::{cli, oidc, otp};
 use crate::error::AppError;
 use crate::resources::user::session::service::SessionServiceHandle;
 use crate::settings::CookieConfig;
@@ -44,6 +44,10 @@ pub fn scope(auth_rate_limit_rps: u64, auth_rate_limit_burst: u32) -> actix_web:
                 .service(oidc::rest::login)
                 .service(oidc::rest::native_login_endpoint)
                 .service(oidc::rest::native_exchange)
+                .service(cli::authorize)
+                .service(cli::get_authorization_request)
+                .service(cli::decide_authorization)
+                .service(cli::exchange)
                 .service(otp::rest::otp_request)
                 .service(otp::rest::otp_verify)
                 .service(logout),

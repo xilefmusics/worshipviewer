@@ -295,6 +295,8 @@ The CLI can use flags, environment variables, or a config file. Precedence:
 - **Authentication**
   - Cookie (typical for local dev): `--sso-session`, env `WORSHIPVIEWER_SSO_SESSION`, config `sso_session`. Sends `Cookie: sso_session=<value>` (backend cookie name is configurable; default matches).
   - Bearer: `--bearer-token`, env `WORSHIPVIEWER_BEARER_TOKEN` → `Authorization: Bearer …`.
+  - Browser login: `worshipviewer auth login` opens the selected server in your default browser. Sign in if needed and approve the CLI request. The CLI caches a separate 12-hour bearer session in `~/.worshipviewer/credentials.json` (owner-only permissions on Unix); cached credentials are scoped to the selected base URL and used only when explicit credentials are absent.
+  - Logout: `worshipviewer auth logout` revokes the session on the server and removes its cached credential. Run `worshipviewer auth login` again after the 12-hour session expires.
 - **Timeout:** env `WORSHIPVIEWER_TIMEOUT_SECS`, flag `--timeout-secs`.
 - **Output format:** global `--output auto|json|pretty|ndjson` or env **`WORSHIPVIEWER_OUTPUT`** (same values).
 

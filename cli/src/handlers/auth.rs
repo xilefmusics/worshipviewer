@@ -5,6 +5,7 @@ use shared::net::DefaultHttpClient;
 use crate::commands::AuthCommand;
 use crate::output::{self, OutputFormat};
 use crate::session::CliSession;
+use crate::{auth_flow, credentials};
 
 pub async fn handle_auth(
     session: &CliSession,
@@ -14,6 +15,29 @@ pub async fn handle_auth(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let client: &ApiClient<DefaultHttpClient> = session.api();
     match cmd {
+        AuthCommand::Login => {
+            if dry_run {
+                output::print_json(
+                    &serde_json::json!({
+                        "action": "open browser for Worship Viewer CLI authorization",
+                        "base_url": session.base_url(),
+                        "session_ttl_seconds": 43_200,
+                    }),
+                    &output,
+                )?;
+                return Ok(());
+            }
+            let credential = auth_flow::login(session.base_url()).await?;
+            let expires_at = credential.expires_at;
+            credentials::save_for_base_url(session.base_url(), credential)?;
+            output::print_json(
+                &serde_json::json!({
+                    "status": "authenticated",
+                    "expires_at": expires_at,
+                }),
+                &output,
+            )
+        }
         AuthCommand::OtpRequest { json } => {
             let payload: OtpRequest = serde_json::from_str(json)?;
             if dry_run {
@@ -53,6 +77,7 @@ pub async fn handle_auth(
                 return Ok(());
             }
             client.logout().await?;
+            credentials::remove_for_base_url(session.base_url())?;
             output::print_json(&serde_json::json!({"status": "ok"}), &output)
         }
         AuthCommand::ImpersonationCurrent => {
