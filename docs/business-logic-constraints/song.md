@@ -32,6 +32,14 @@
 - **BLC-SONG-021:** WHEN the target **`owner`** equals the current owning team THEN **200** with an unchanged song (idempotent).
 - **BLC-SONG-022:** Move updates **`owner`** only; it does **not** add or remove the song from any **collection** or **setlist** (shallow move).
 
+## Audio tracks
+
+- **BLC-SONG-023:** A song MAY have zero or one attached audio track. The current supported format is MP3; metadata includes an unsigned `offset_samples` count and source `sample_rate_hz` to interpret it as decoded sample frames before the first beat.
+- **BLC-SONG-024:** Track upload and replacement use the chunked upload-session API with target `song_track`; upload requires the same library edit access as song updates. The API validates MP3 frame data and atomically replaces the song's track metadata.
+- **BLC-SONG-025:** `GET /songs/{id}/track` requires song read access. `PATCH` and `DELETE` require library edit access; deleting an existing song without a track leaves it unchanged and returns **204**.
+- **BLC-SONG-026:** `GET` and `HEAD /songs/{id}/track/data` require song read access and support byte ranges and conditional requests for MP3 streaming. Track data is removed when its track or song is deleted or replaced.
+- **BLC-SONG-027:** `offset_samples` is alignment metadata. Playback starts at the beginning of the file, preserving any lead-in; player controls are local to the current participant and are not synchronized through shared-room messages.
+
 ## Cascading deletes and collection/setlist references
 
 - **BLC-SONG-015:** WHEN a song IS deleted THEN collections and setlists MAY still list its id until updated; **POST**/**PUT** MAY accept unknown ids. Clients SHOULD refresh lists after deletes to avoid stale references.

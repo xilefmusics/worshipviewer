@@ -1,6 +1,6 @@
 use actix_web::http::header;
 use actix_web::{
-    HttpRequest, HttpResponse, Scope, delete, get, patch, post, put,
+    HttpRequest, HttpResponse, Scope, delete, get, head, patch, post, put,
     web::{self, Data, Json, Path, Query, ReqData},
 };
 
@@ -10,6 +10,8 @@ use crate::auth::AuthorizationContext;
 use crate::docs::Problem;
 use crate::error::AppError;
 use crate::http_cache::{check_if_match, if_none_match_matches, weak_etag_json};
+use crate::resources::media_asset::service::MediaAssetServiceHandle;
+use crate::resources::media_asset::storage::MediaAssetStorage;
 use crate::resources::song::PatchSong;
 #[allow(unused_imports)]
 use crate::resources::song::Song;
@@ -21,12 +23,18 @@ use shared::api::{PAGE_SIZE_DEFAULT, SongListQuery};
 use shared::like::LikeStatus;
 #[allow(unused_imports)]
 use shared::player::Player;
+use shared::song::{PatchSongTrack, SongTrack};
 
 pub fn scope() -> Scope {
     web::scope("/songs")
         .service(get_songs)
         .service(get_song)
         .service(get_song_player)
+        .service(get_song_track)
+        .service(patch_song_track)
+        .service(delete_song_track)
+        .service(get_song_track_data)
+        .service(head_song_track_data)
         .service(create_song)
         .service(update_song)
         .service(patch_song)
@@ -170,6 +178,139 @@ async fn get_song_player(
         ));
     }
     Ok(HttpResponse::Ok().json(svc.song_player_for_user(&ctx, &id).await?))
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/songs/{id}/track",
+    params(("id" = String, Path, description = "Song identifier")),
+    responses(
+        (status = 200, description = "Song track metadata", body = SongTrack),
+        (status = 401, description = "Authentication required", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "Song or track not found or not readable", body = Problem, content_type = "application/problem+json")
+    ),
+    tag = "Songs",
+    security(("SessionCookie" = []), ("SessionToken" = []))
+)]
+#[get("/{id}/track")]
+async fn get_song_track(
+    svc: Data<SongServiceHandle>,
+    ctx: ReqData<AuthorizationContext>,
+    id: Path<String>,
+) -> Result<HttpResponse, AppError> {
+    Ok(HttpResponse::Ok().json(svc.get_song_track_for_user(&ctx, &id).await?))
+}
+
+#[utoipa::path(
+    patch,
+    path = "/api/v1/songs/{id}/track",
+    params(("id" = String, Path, description = "Song identifier")),
+    request_body = PatchSongTrack,
+    responses(
+        (status = 200, description = "Updated song track metadata", body = SongTrack),
+        (status = 400, description = "Invalid offset_samples", body = Problem, content_type = "application/problem+json"),
+        (status = 401, description = "Authentication required", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "Song or track not found or not editable", body = Problem, content_type = "application/problem+json")
+    ),
+    tag = "Songs",
+    security(("SessionCookie" = []), ("SessionToken" = []))
+)]
+#[patch("/{id}/track")]
+async fn patch_song_track(
+    svc: Data<SongServiceHandle>,
+    ctx: ReqData<AuthorizationContext>,
+    id: Path<String>,
+    payload: Json<PatchSongTrack>,
+) -> Result<HttpResponse, AppError> {
+    let offset_samples = payload.into_inner().offset_samples;
+    if offset_samples > i64::MAX as u64 {
+        return Err(AppError::invalid_request(
+            "offset_samples exceeds the supported range",
+        ));
+    }
+    Ok(HttpResponse::Ok().json(
+        svc.patch_song_track_offset_for_user(&ctx, &id, offset_samples)
+            .await?,
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/songs/{id}/track",
+    params(("id" = String, Path, description = "Song identifier")),
+    responses(
+        (status = 204, description = "Song track removed"),
+        (status = 401, description = "Authentication required", body = Problem, content_type = "application/problem+json"),
+        (status = 404, description = "Song not found or not editable", body = Problem, content_type = "application/problem+json")
+    ),
+    tag = "Songs",
+    security(("SessionCookie" = []), ("SessionToken" = []))
+)]
+#[delete("/{id}/track")]
+async fn delete_song_track(
+    svc: Data<SongServiceHandle>,
+    asset_svc: Data<MediaAssetServiceHandle>,
+    ctx: ReqData<AuthorizationContext>,
+    id: Path<String>,
+) -> Result<HttpResponse, AppError> {
+    if let Some(track) = svc.delete_song_track_for_user(&ctx, &id).await? {
+        asset_svc.storage.delete_final_file(&track.id);
+    }
+    Ok(HttpResponse::NoContent().finish())
+}
+
+#[utoipa::path(
+    get,
+    path = "/api/v1/songs/{id}/track/data",
+    params(("id" = String, Path, description = "Song identifier")),
+    responses(
+        (status = 200, description = "MP3 track bytes"),
+        (status = 206, description = "Partial MP3 content"),
+        (status = 304, description = "Not modified"),
+        (status = 404, description = "Song or track not found or not readable", body = Problem, content_type = "application/problem+json"),
+        (status = 416, description = "Range not satisfiable", body = Problem, content_type = "application/problem+json")
+    ),
+    tag = "Songs",
+    security(("SessionCookie" = []), ("SessionToken" = []))
+)]
+#[get("/{id}/track/data")]
+async fn get_song_track_data(
+    req: HttpRequest,
+    svc: Data<SongServiceHandle>,
+    asset_svc: Data<MediaAssetServiceHandle>,
+    ctx: ReqData<AuthorizationContext>,
+    id: Path<String>,
+) -> Result<HttpResponse, AppError> {
+    let (track, etag) = svc.song_track_data_for_user(&ctx, &id).await?;
+    let file_path = asset_svc.storage.final_path(&track.id)?;
+    crate::http_range::file_data_response(&req, &file_path, "audio/mpeg", &etag, false).await
+}
+
+#[utoipa::path(
+    head,
+    path = "/api/v1/songs/{id}/track/data",
+    params(("id" = String, Path, description = "Song identifier")),
+    responses(
+        (status = 200, description = "MP3 track metadata"),
+        (status = 206, description = "Partial MP3 content metadata"),
+        (status = 304, description = "Not modified"),
+        (status = 404, description = "Song or track not found or not readable", body = Problem, content_type = "application/problem+json"),
+        (status = 416, description = "Range not satisfiable", body = Problem, content_type = "application/problem+json")
+    ),
+    tag = "Songs",
+    security(("SessionCookie" = []), ("SessionToken" = []))
+)]
+#[head("/{id}/track/data")]
+async fn head_song_track_data(
+    req: HttpRequest,
+    svc: Data<SongServiceHandle>,
+    asset_svc: Data<MediaAssetServiceHandle>,
+    ctx: ReqData<AuthorizationContext>,
+    id: Path<String>,
+) -> Result<HttpResponse, AppError> {
+    let (track, etag) = svc.song_track_data_for_user(&ctx, &id).await?;
+    let file_path = asset_svc.storage.final_path(&track.id)?;
+    crate::http_range::file_data_response(&req, &file_path, "audio/mpeg", &etag, true).await
 }
 
 #[utoipa::path(
@@ -353,6 +494,7 @@ async fn move_song(
 async fn delete_song(
     req: HttpRequest,
     svc: Data<SongServiceHandle>,
+    asset_svc: Data<MediaAssetServiceHandle>,
     ctx: ReqData<AuthorizationContext>,
     id: Path<String>,
 ) -> Result<HttpResponse, AppError> {
@@ -361,6 +503,9 @@ async fn delete_song(
     let etag = weak_etag_json(&song).map_err(|e| AppError::internal_from_err("song.rest", e))?;
     check_if_match(&req, &etag)?;
     svc.delete_song_for_user(&ctx, &id).await?;
+    if let Some(track) = song.track {
+        asset_svc.storage.delete_final_file(&track.id);
+    }
     Ok(HttpResponse::NoContent().finish())
 }
 

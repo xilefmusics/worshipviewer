@@ -214,6 +214,7 @@ async fn seed_generic(db: &Database) -> AnyResult<SeedSummary> {
             owner: Some(RecordId::new("team", owner)),
             not_a_song: index >= 94,
             blobs: vec![],
+            track: None,
             search_content: search_content_from_song_data(&data),
             data: SongDataField(data),
         };

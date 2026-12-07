@@ -170,6 +170,9 @@ impl<R: MediaAssetRepository, M: MediaRepository> MediaAssetService<R, M> {
                 return Ok(());
             }
             UploadSessionTarget::Asset { media_id, .. } => media_id,
+            // Song-track access is authorized by the song service at the REST boundary and again
+            // immediately before the completed upload is committed.
+            UploadSessionTarget::SongTrack { .. } => return Ok(()),
         };
         let media = self.media_repo.get(&ctx.read_teams(), media_id).await?;
         let owner = parse_owner_record_id(&media.owner)?;
@@ -192,6 +195,7 @@ impl<R: MediaAssetRepository, M: MediaRepository> MediaAssetService<R, M> {
                     .max(self.settings.image_max_bytes)
                     .max(self.settings.svg_max_bytes),
             },
+            UploadSessionTarget::SongTrack { .. } => self.settings.audio_max_bytes,
         }
     }
 
@@ -228,6 +232,13 @@ impl<R: MediaAssetRepository, M: MediaRepository> MediaAssetService<R, M> {
                 {
                     return Err(AppError::invalid_request(
                         "thumbnail uploads must use image or svg kind",
+                    ));
+                }
+            }
+            UploadSessionTarget::SongTrack { .. } => {
+                if request.sources.len() != 1 {
+                    return Err(AppError::invalid_request(
+                        "song track uploads accept exactly one source",
                     ));
                 }
             }

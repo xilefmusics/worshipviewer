@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { createUploadedMedia, uploadMediaSource } from '@/api/media-upload'
+import { createUploadedMedia, uploadMediaSource, uploadSongTrack } from '@/api/media-upload'
 
 const uploadedMedia = {
   id: 'media:uploaded',
@@ -46,8 +46,20 @@ class FakeXmlHttpRequest {
       this.status = 201
       this.responseText = JSON.stringify({ id: 'session-1', chunk_size_bytes: 4 })
     } else if (this.url.endsWith('/complete')) {
-      this.status = this.url.includes('session-asset') ? 200 : 201
-      this.responseText = JSON.stringify(uploadedMedia)
+      const target = JSON.parse(FakeXmlHttpRequest.requests[0]?.body as string).target as { type?: string }
+      if (target.type === 'song_track') {
+        this.status = 201
+        this.responseText = JSON.stringify({
+          id: 'track-1',
+          format: 'mp3',
+          offset_samples: 400,
+          sample_rate_hz: 44100,
+          byte_length: 5,
+        })
+      } else {
+        this.status = this.url.includes('session-asset') ? 200 : 201
+        this.responseText = JSON.stringify(uploadedMedia)
+      }
     } else if (this.method === 'DELETE') {
       this.status = 204
       this.responseText = ''
@@ -148,5 +160,43 @@ describe('chunked media uploads', () => {
     expect(await (requests[1]?.body as Blob).text()).toBe('vide')
     expect(await (requests[2]?.body as Blob).text()).toBe('o')
     expect(requests[3]?.url).toBe('/api/v1/media/upload-sessions/session-1/complete')
+  })
+
+  it('uploads one MP3 song track with its unsigned sample offset', async () => {
+    vi.stubGlobal('XMLHttpRequest', FakeXmlHttpRequest)
+    const file = new File(['audio'], 'song.mp3', { type: 'audio/mpeg' })
+    const progress: number[] = []
+
+    await expect(uploadSongTrack({
+      songId: 'song:1',
+      file,
+      offsetSamples: 400,
+      onProgress: (value) => progress.push(value),
+    })).resolves.toMatchObject({ id: 'track-1', format: 'mp3', offset_samples: 400 })
+
+    const requests = FakeXmlHttpRequest.requests
+    expect(JSON.parse(requests[0]?.body as string)).toEqual({
+      target: { type: 'song_track', song_id: 'song:1', offset_samples: 400 },
+      sources: [{ byte_length: file.size, content_type: 'audio/mpeg' }],
+    })
+    expect(requests.map(({ method, url }) => [method, url])).toEqual([
+      ['POST', '/api/v1/media/upload-sessions'],
+      ['PUT', '/api/v1/media/upload-sessions/session-1/sources/0/chunks/0'],
+      ['PUT', '/api/v1/media/upload-sessions/session-1/sources/0/chunks/1'],
+      ['POST', '/api/v1/media/upload-sessions/session-1/complete'],
+    ])
+    expect(progress.at(-1)).toBe(1)
+  })
+
+  it('rejects non-MP3 filenames and invalid offsets before creating an upload session', async () => {
+    vi.stubGlobal('XMLHttpRequest', FakeXmlHttpRequest)
+    const file = new File(['audio'], 'song.wav', { type: 'audio/wav' })
+    await expect(uploadSongTrack({ songId: 'song:1', file, offsetSamples: 0 }))
+      .rejects.toThrow('track_must_be_mp3')
+    await expect(uploadSongTrack({ songId: 'song:1', file: new File(['audio'], 'song.mp3'), offsetSamples: -1 }))
+      .rejects.toThrow('invalid_track_offset')
+    await expect(uploadSongTrack({ songId: 'song:1', file: new File(['audio'], 'song.mp3'), offsetSamples: Number.MAX_SAFE_INTEGER + 1 }))
+      .rejects.toThrow('invalid_track_offset')
+    expect(FakeXmlHttpRequest.requests).toHaveLength(0)
   })
 })

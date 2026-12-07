@@ -14,7 +14,9 @@ use crate::database::record_id_string;
 use crate::error::AppError;
 use crate::resources::common::{belongs_to, blob_thing, resource_id};
 
-use super::model::{LikeRecord, SongDataField, SongRecord, search_content_from_song_data};
+use super::model::{
+    LikeRecord, SongDataField, SongRecord, SongTrackRecord, search_content_from_song_data,
+};
 use super::repository::{SongRepository, SongUpsertOutcome};
 
 fn owner_thing(user_id: &str) -> RecordId {
@@ -274,6 +276,94 @@ impl SongRepository for SurrealSongRepo {
             Some(r) if belongs_to(&r.owner, read_teams) => Ok(r.into_song()),
             _ => Err(AppError::NotFound("song not found".into())),
         }
+    }
+
+    async fn get_song_track(
+        &self,
+        read_teams: &[RecordId],
+        id: &str,
+    ) -> Result<SongTrackRecord, AppError> {
+        let db = self.inner();
+        let record: Option<SongRecord> = db.db.select(resource_id("song", id)?).await?;
+        match record {
+            Some(record) if belongs_to(&record.owner, read_teams) => record
+                .track
+                .ok_or_else(|| AppError::NotFound("song track not found".into())),
+            _ => Err(AppError::NotFound("song track not found".into())),
+        }
+    }
+
+    async fn replace_song_track(
+        &self,
+        write_teams: &[RecordId],
+        id: &str,
+        track: SongTrackRecord,
+    ) -> Result<Option<SongTrackRecord>, AppError> {
+        let db = self.inner();
+        let (tb, sid) = resource_id("song", id)?;
+        let mut response = db
+            .db
+            .query(
+                "UPDATE type::record($tb, $sid) SET track = $track WHERE owner IN $teams RETURN BEFORE",
+            )
+            .bind(("tb", tb))
+            .bind(("sid", sid))
+            .bind(("track", track))
+            .bind(("teams", write_teams.to_vec()))
+            .await?;
+        let rows: Vec<SongRecord> = response.take(0)?;
+        rows.into_iter()
+            .next()
+            .map(|record| record.track)
+            .ok_or_else(|| AppError::NotFound("song not found".into()))
+    }
+
+    async fn patch_song_track_offset(
+        &self,
+        write_teams: &[RecordId],
+        id: &str,
+        offset_samples: u64,
+    ) -> Result<SongTrackRecord, AppError> {
+        let db = self.inner();
+        let (tb, sid) = resource_id("song", id)?;
+        let mut response = db
+            .db
+            .query(
+                "UPDATE type::record($tb, $sid) SET track.offset_samples = $offset_samples WHERE owner IN $teams AND track != NONE RETURN AFTER",
+            )
+            .bind(("tb", tb))
+            .bind(("sid", sid))
+            .bind(("offset_samples", offset_samples))
+            .bind(("teams", write_teams.to_vec()))
+            .await?;
+        let rows: Vec<SongRecord> = response.take(0)?;
+        rows.into_iter()
+            .next()
+            .and_then(|record| record.track)
+            .ok_or_else(|| AppError::NotFound("song track not found".into()))
+    }
+
+    async fn delete_song_track(
+        &self,
+        write_teams: &[RecordId],
+        id: &str,
+    ) -> Result<Option<SongTrackRecord>, AppError> {
+        let db = self.inner();
+        let (tb, sid) = resource_id("song", id)?;
+        let mut response = db
+            .db
+            .query(
+                "UPDATE type::record($tb, $sid) SET track = NONE WHERE owner IN $teams RETURN BEFORE",
+            )
+            .bind(("tb", tb))
+            .bind(("sid", sid))
+            .bind(("teams", write_teams.to_vec()))
+            .await?;
+        let rows: Vec<SongRecord> = response.take(0)?;
+        rows.into_iter()
+            .next()
+            .map(|record| record.track)
+            .ok_or_else(|| AppError::NotFound("song not found".into()))
     }
 
     async fn count_songs(

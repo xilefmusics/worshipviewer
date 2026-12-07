@@ -7,6 +7,7 @@ use shared::patch::Patch;
 use shared::player::Player;
 use shared::song::{
     CreateSong, Link as SongLink, LinkOwned as SongLinkOwned, PatchSong, PatchSongData, Song,
+    SongTrack,
 };
 
 use crate::auth::AuthorizationContext;
@@ -19,6 +20,7 @@ use crate::resources::team::{parse_owner_record_id, thing_record_key};
 use tracing::instrument;
 
 use super::liked::LikedSongIds;
+use super::model::SongTrackRecord;
 use super::repository::{SongRepository, SongUpsertOutcome};
 use super::surreal_repo::SurrealSongRepo;
 
@@ -154,6 +156,86 @@ impl<R: SongRepository, L: LikedSongIds, C: CollectionRepository> SongService<R,
                 .get_song_like(&read_teams, &ctx.user.id, id)
                 .await?,
         }))
+    }
+
+    pub async fn get_song_track_for_user(
+        &self,
+        ctx: &AuthorizationContext,
+        id: &str,
+    ) -> Result<SongTrack, AppError> {
+        Ok(self
+            .repo
+            .get_song_track(&ctx.read_teams(), id)
+            .await?
+            .into_public())
+    }
+
+    pub async fn song_track_data_for_user(
+        &self,
+        ctx: &AuthorizationContext,
+        id: &str,
+    ) -> Result<(SongTrack, String), AppError> {
+        let track = self.repo.get_song_track(&ctx.read_teams(), id).await?;
+        Ok((track.clone().into_public(), track.etag))
+    }
+
+    pub async fn require_song_track_write_access_for_user(
+        &self,
+        ctx: &AuthorizationContext,
+        id: &str,
+    ) -> Result<(), AppError> {
+        let song = self.repo.get_song(&ctx.read_teams(), id).await?;
+        let owner = parse_owner_record_id(&song.owner)?;
+        ctx.require_write_access_to_owner(&owner)
+    }
+
+    pub async fn replace_song_track_for_user(
+        &self,
+        ctx: &AuthorizationContext,
+        id: &str,
+        track: SongTrack,
+        etag: String,
+    ) -> Result<Option<SongTrack>, AppError> {
+        self.require_song_track_write_access_for_user(ctx, id)
+            .await?;
+        let old = self
+            .repo
+            .replace_song_track(
+                &ctx.write_teams(),
+                id,
+                SongTrackRecord::from_public(track.clone(), etag),
+            )
+            .await?;
+        Ok(old.map(SongTrackRecord::into_public))
+    }
+
+    pub async fn patch_song_track_offset_for_user(
+        &self,
+        ctx: &AuthorizationContext,
+        id: &str,
+        offset_samples: u64,
+    ) -> Result<SongTrack, AppError> {
+        self.require_song_track_write_access_for_user(ctx, id)
+            .await?;
+        Ok(self
+            .repo
+            .patch_song_track_offset(&ctx.write_teams(), id, offset_samples)
+            .await?
+            .into_public())
+    }
+
+    pub async fn delete_song_track_for_user(
+        &self,
+        ctx: &AuthorizationContext,
+        id: &str,
+    ) -> Result<Option<SongTrack>, AppError> {
+        self.require_song_track_write_access_for_user(ctx, id)
+            .await?;
+        Ok(self
+            .repo
+            .delete_song_track(&ctx.write_teams(), id)
+            .await?
+            .map(SongTrackRecord::into_public))
     }
 
     #[instrument(level = "debug", err, skip(self, ctx, song))]

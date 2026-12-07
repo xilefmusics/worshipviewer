@@ -174,6 +174,11 @@ pub enum UploadSessionTarget {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         role: Option<String>,
     },
+    SongTrack {
+        song_id: String,
+        #[serde(default)]
+        offset_samples: u64,
+    },
 }
 
 /// Begin a chunked media upload session. Sources are uploaded in the listed order.

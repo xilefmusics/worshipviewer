@@ -3,7 +3,7 @@ use surrealdb::types::{Kind, RecordId, SurrealValue, Value, kind};
 
 use chordlib::types::Song as SongData;
 use shared::blob::BlobLink;
-use shared::song::{CreateSong, Song, SongUserSpecificAddons};
+use shared::song::{CreateSong, Song, SongTrack, SongTrackFormat, SongUserSpecificAddons};
 
 use crate::database::record_id_string;
 use crate::resources::common::blob_thing;
@@ -78,6 +78,8 @@ pub struct SongRecord {
     pub not_a_song: bool,
     #[serde(default)]
     pub blobs: Vec<RecordId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track: Option<SongTrackRecord>,
     pub data: SongDataField,
     #[serde(default)]
     pub search_content: String,
@@ -96,6 +98,7 @@ impl SongRecord {
                     id: id_from_record(t),
                 })
                 .collect(),
+            track: self.track.map(SongTrackRecord::into_public),
             data: self.data.0,
             user_specific_addons: SongUserSpecificAddons::default(),
         }
@@ -114,8 +117,47 @@ impl SongRecord {
             owner,
             not_a_song,
             blobs: blobs.into_iter().map(|blob| blob_thing(&blob.id)).collect(),
+            track: None,
             data: SongDataField(data),
             search_content,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, SurrealValue)]
+pub struct SongTrackRecord {
+    pub id: String,
+    pub format: String,
+    pub offset_samples: u64,
+    pub sample_rate_hz: u32,
+    pub byte_length: u64,
+    pub etag: String,
+}
+
+impl SongTrackRecord {
+    pub fn from_public(track: SongTrack, etag: String) -> Self {
+        Self {
+            id: track.id,
+            format: match track.format {
+                SongTrackFormat::Mp3 => "mp3".into(),
+            },
+            offset_samples: track.offset_samples,
+            sample_rate_hz: track.sample_rate_hz,
+            byte_length: track.byte_length,
+            etag,
+        }
+    }
+
+    pub fn into_public(self) -> SongTrack {
+        SongTrack {
+            id: self.id,
+            format: match self.format.as_str() {
+                "mp3" => SongTrackFormat::Mp3,
+                _ => SongTrackFormat::Mp3,
+            },
+            offset_samples: self.offset_samples,
+            sample_rate_hz: self.sample_rate_hz,
+            byte_length: self.byte_length,
         }
     }
 }
@@ -169,6 +211,7 @@ mod tests {
             owner: Some(RecordId::new("team", "t9")),
             not_a_song: true,
             blobs: vec![RecordId::new("blob", "b1")],
+            track: None,
             data: SongDataField(SongData::default()),
             search_content: String::new(),
         };
@@ -176,6 +219,7 @@ mod tests {
         assert_eq!(song.id, "s1");
         assert_eq!(song.owner, "t9");
         assert!(song.not_a_song);
+        assert!(song.track.is_none());
         assert_eq!(
             song.blobs,
             vec![BlobLink {

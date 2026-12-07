@@ -13,6 +13,7 @@ import { ChordsThreeColumnSlide } from '@/components/player/ChordsThreeColumnSli
 import { PlayerSnapViewport, type PlayerSnapHandle } from '@/components/player/PlayerSnapViewport'
 import { PlayerBookSpread } from '@/components/player/PlayerBookSpread'
 import { PlayerLikeHeartBurst } from '@/components/player/PlayerLikeHeartBurst'
+import { SongTrackControls } from '@/components/player/SongTrackControls'
 import { PlayerTocSidebar } from '@/components/player/PlayerTocSidebar'
 import { ChevronLeftIcon } from '@/components/icons/lucide-animated/chevron-left-icon'
 import { PlayerEditMenu } from '@/components/player/PlayerEditMenu'
@@ -447,6 +448,7 @@ export function PlayerBook({
   const [keyPopoverOpen, setKeyPopoverOpen] = useState(false)
   const [languagePopoverOpen, setLanguagePopoverOpen] = useState(false)
   const [chromeVisible, setChromeVisible] = useState(() => !isPhoneViewport && tocSidebar != null)
+  const [songTrackControlSlot, setSongTrackControlSlot] = useState<HTMLDivElement | null>(null)
 
   const touchStartRef = useRef<{ x: number; y: number } | null>(null)
   const tocTouchStartRef = useRef<{ x: number; y: number } | null>(null)
@@ -1692,6 +1694,7 @@ export function PlayerBook({
                         </PopoverContent>
                       </PopoverRoot>
                     ) : null}
+                    <div ref={setSongTrackControlSlot} className="contents" />
                     <PopoverRoot open={keyPopoverOpen} onOpenChange={setKeyPopoverOpen}>
                       <PopoverTrigger asChild>
                         <Button
@@ -1895,6 +1898,15 @@ export function PlayerBook({
   return (
     <LayoutGroup>
       <div className="relative flex h-dvh flex-col overflow-hidden bg-[var(--color-bg)] text-[var(--color-foreground)]">
+        {currentItem.type === 'chords' ? (
+          <SongTrackControls
+            songId={currentItem.song.id}
+            track={currentItem.song.track}
+            online={online && allowNetworkFetch}
+            compact
+            portalTarget={songTrackControlSlot}
+          />
+        ) : null}
         <AnimatePresence initial={false}>
           {chromeVisible && !isPhoneViewport ? header : null}
         </AnimatePresence>

@@ -821,6 +821,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/songs/{id}/track": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_song_track"];
+        put?: never;
+        post?: never;
+        delete: operations["delete_song_track"];
+        options?: never;
+        head?: never;
+        patch: operations["patch_song_track"];
+        trace?: never;
+    };
+    "/api/v1/songs/{id}/track/data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_song_track_data"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head: operations["head_song_track_data"];
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/teams": {
         parameters: {
             query?: never;
@@ -2122,6 +2154,11 @@ export interface components {
             time?: number[] | null;
             titles?: string[] | null;
         };
+        /** @description Update the first-beat offset for an existing song track. */
+        PatchSongTrack: {
+            /** Format: int64 */
+            offset_samples: number;
+        };
         /**
          * @description Partial update for a team. Absent fields are left unchanged.
          *
@@ -2559,6 +2596,7 @@ export interface components {
             /** @description When true, this record is not treated as a musical song (e.g. scripture or spoken content). */
             not_a_song: boolean;
             owner: string;
+            track?: components["schemas"]["SongTrack"] | null;
             /** @description Per-request flags such as whether the current user liked this song. */
             user_specific_addons: components["schemas"]["SongUserSpecificAddons"];
         };
@@ -2710,6 +2748,29 @@ export interface components {
             tag?: string | null;
             team?: string | null;
         };
+        /** @description Metadata for the optional audio track attached to a song. */
+        SongTrack: {
+            /** Format: int64 */
+            byte_length: number;
+            format: components["schemas"]["SongTrackFormat"];
+            /** @description Opaque identifier for the stored audio file. */
+            id: string;
+            /**
+             * Format: int64
+             * @description Decoded sample frames from the beginning of the file to the first beat.
+             */
+            offset_samples: number;
+            /**
+             * Format: int32
+             * @description Source audio sample rate used to interpret `offset_samples`.
+             */
+            sample_rate_hz: number;
+        };
+        /**
+         * @description The audio container/codec currently supported for a song track.
+         * @enum {string}
+         */
+        SongTrackFormat: "mp3";
         SongUserSpecificAddons: {
             liked: boolean;
         };
@@ -2889,6 +2950,12 @@ export interface components {
             role?: string | null;
             /** @enum {string} */
             type: "asset";
+        } | {
+            /** Format: int64 */
+            offset_samples?: number;
+            song_id: string;
+            /** @enum {string} */
+            type: "song_track";
         };
         /** @description A source file included in a chunked media upload session. */
         UploadSourceDescriptor: {
@@ -5044,22 +5111,22 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Existing media asset upload finalized */
+            /** @description Existing media asset or song track upload finalized; response body is the corresponding resource */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Media"];
+                    "application/json": unknown;
                 };
             };
-            /** @description New uploaded media created */
+            /** @description New uploaded media or song track created; response body is the corresponding resource */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Media"];
+                    "application/json": unknown;
                 };
             };
             /** @description Session is incomplete or source is invalid */
@@ -7677,6 +7744,246 @@ export interface operations {
             };
             /** @description Failed to fetch song player data */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_song_track: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Song identifier */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Song track metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SongTrack"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Song or track not found or not readable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    delete_song_track: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Song identifier */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Song track removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Song not found or not editable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    patch_song_track: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Song identifier */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchSongTrack"];
+            };
+        };
+        responses: {
+            /** @description Updated song track metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SongTrack"];
+                };
+            };
+            /** @description Invalid offset_samples */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Song or track not found or not editable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_song_track_data: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Song identifier */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description MP3 track bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Partial MP3 content */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Song or track not found or not readable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Range not satisfiable */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    head_song_track_data: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Song identifier */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description MP3 track metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Partial MP3 content metadata */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not modified */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Song or track not found or not readable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Range not satisfiable */
+            416: {
                 headers: {
                     [name: string]: unknown;
                 };

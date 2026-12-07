@@ -2200,6 +2200,21 @@
         },
         "type": "object"
       },
+      "PatchSongTrack": {
+        "additionalProperties": false,
+        "description": "Update the first-beat offset for an existing song track.",
+        "properties": {
+          "offset_samples": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "offset_samples"
+        ],
+        "type": "object"
+      },
       "PatchTeam": {
         "additionalProperties": false,
         "description": "Partial update for a team. Absent fields are left unchanged.\n\n`members` uses three-state semantics:\n- absent → members list is not modified\n- `null` → rejected (a team must always have members)\n- `[…]` → replaces the entire members list",
@@ -3658,6 +3673,17 @@
           "owner": {
             "type": "string"
           },
+          "track": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SongTrack",
+                "description": "Optional audio track attached to the song."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "user_specific_addons": {
             "$ref": "#/components/schemas/SongUserSpecificAddons",
             "description": "Per-request flags such as whether the current user liked this song."
@@ -3961,6 +3987,50 @@
           }
         },
         "type": "object"
+      },
+      "SongTrack": {
+        "description": "Metadata for the optional audio track attached to a song.",
+        "properties": {
+          "byte_length": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "format": {
+            "$ref": "#/components/schemas/SongTrackFormat"
+          },
+          "id": {
+            "description": "Opaque identifier for the stored audio file.",
+            "type": "string"
+          },
+          "offset_samples": {
+            "description": "Decoded sample frames from the beginning of the file to the first beat.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "sample_rate_hz": {
+            "description": "Source audio sample rate used to interpret `offset_samples`.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "format",
+          "offset_samples",
+          "sample_rate_hz",
+          "byte_length"
+        ],
+        "type": "object"
+      },
+      "SongTrackFormat": {
+        "description": "The audio container/codec currently supported for a song track.",
+        "enum": [
+          "mp3"
+        ],
+        "type": "string"
       },
       "SongUserSpecificAddons": {
         "properties": {
@@ -4550,6 +4620,29 @@
             "required": [
               "media_id",
               "kind",
+              "type"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "offset_samples": {
+                "format": "int64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "song_id": {
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "song_track"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "song_id",
               "type"
             ],
             "type": "object"
@@ -7472,22 +7565,18 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Media"
-                }
+                "schema": {}
               }
             },
-            "description": "Existing media asset upload finalized"
+            "description": "Existing media asset or song track upload finalized; response body is the corresponding resource"
           },
           "201": {
             "content": {
               "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Media"
-                }
+                "schema": {}
               }
             },
-            "description": "New uploaded media created"
+            "description": "New uploaded media or song track created; response body is the corresponding resource"
           },
           "400": {
             "content": {
@@ -11132,6 +11221,306 @@
               }
             },
             "description": "Failed to fetch song player data"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "SessionToken": []
+          }
+        ],
+        "tags": [
+          "Songs"
+        ]
+      }
+    },
+    "/api/v1/songs/{id}/track": {
+      "delete": {
+        "operationId": "delete_song_track",
+        "parameters": [
+          {
+            "description": "Song identifier",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Song track removed"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Song not found or not editable"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "SessionToken": []
+          }
+        ],
+        "tags": [
+          "Songs"
+        ]
+      },
+      "get": {
+        "operationId": "get_song_track",
+        "parameters": [
+          {
+            "description": "Song identifier",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SongTrack"
+                }
+              }
+            },
+            "description": "Song track metadata"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Song or track not found or not readable"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "SessionToken": []
+          }
+        ],
+        "tags": [
+          "Songs"
+        ]
+      },
+      "patch": {
+        "operationId": "patch_song_track",
+        "parameters": [
+          {
+            "description": "Song identifier",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchSongTrack"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SongTrack"
+                }
+              }
+            },
+            "description": "Updated song track metadata"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid offset_samples"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Song or track not found or not editable"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "SessionToken": []
+          }
+        ],
+        "tags": [
+          "Songs"
+        ]
+      }
+    },
+    "/api/v1/songs/{id}/track/data": {
+      "get": {
+        "operationId": "get_song_track_data",
+        "parameters": [
+          {
+            "description": "Song identifier",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "MP3 track bytes"
+          },
+          "206": {
+            "description": "Partial MP3 content"
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Song or track not found or not readable"
+          },
+          "416": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Range not satisfiable"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "SessionToken": []
+          }
+        ],
+        "tags": [
+          "Songs"
+        ]
+      },
+      "head": {
+        "operationId": "head_song_track_data",
+        "parameters": [
+          {
+            "description": "Song identifier",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "MP3 track metadata"
+          },
+          "206": {
+            "description": "Partial MP3 content metadata"
+          },
+          "304": {
+            "description": "Not modified"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Song or track not found or not readable"
+          },
+          "416": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Range not satisfiable"
           }
         },
         "security": [

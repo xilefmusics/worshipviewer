@@ -5,6 +5,7 @@ mod model;
 mod repository;
 pub mod service;
 mod surreal_repo;
+pub mod track_audio;
 
 pub use liked::LikedSongIds;
 pub use model::{LikeRecord, SongDataField, SongRecord, search_content_from_song_data};

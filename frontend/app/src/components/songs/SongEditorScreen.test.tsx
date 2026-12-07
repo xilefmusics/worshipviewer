@@ -103,7 +103,7 @@ vi.mock('@/lib/song-editor-compose', () => ({
 }))
 
 vi.mock('@/components/songs/SongEditorCompose', () => ({
-  SongEditorCompose: () => <div />,
+  SongEditorCompose: () => <div data-testid="song-editor-compose" />,
 }))
 
 vi.mock('@/components/songs/SongEditorSource', () => ({
@@ -152,6 +152,19 @@ vi.mock('@/components/ui/alert-dialog', () => ({
 }))
 
 import { SongEditorScreen } from '@/components/songs/SongEditorScreen'
+
+describe('SongEditorScreen track placement', () => {
+  it('places the track editor after Tags and before the song sections', async () => {
+    render(<SongEditorScreen songId="song-1" />)
+
+    const tagsLabel = await screen.findByText('songs.editor.tagsLabel')
+    const trackTitle = screen.getByRole('heading', { name: 'songs.editor.trackTitle' })
+    const sections = screen.getByTestId('song-editor-compose')
+
+    expect(tagsLabel.compareDocumentPosition(trackTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(trackTitle.compareDocumentPosition(sections) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+})
 
 function savedChordLevel(): number | undefined {
   const sections = autosaveDraft?.sections as

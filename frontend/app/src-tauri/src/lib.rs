@@ -286,6 +286,7 @@ pub fn run() {
             start_native_google_login,
             audio::audio_output_devices,
             audio::audio_play_uploaded_media,
+            audio::audio_play_song_track,
             audio::audio_play_timer_media,
             audio::audio_control,
             audio::audio_stop,
