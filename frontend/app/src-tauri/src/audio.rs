@@ -251,6 +251,18 @@ pub struct AudioPlayRequest {
     looped: bool,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SongTrackPlayRequest {
+    song_id: String,
+    device_id: Option<String>,
+    channel_start: u16,
+    position_seconds: f64,
+    volume: f32,
+    muted: bool,
+    playing: bool,
+}
+
 #[tauri::command]
 pub fn audio_output_devices(window: WebviewWindow) -> Result<Vec<AudioOutputDevice>, String> {
     authorize(&window)?;
@@ -265,6 +277,60 @@ pub async fn audio_play_uploaded_media(
 ) -> Result<(), String> {
     authorize(&window)?;
     play_uploaded_media(&window, &state.media, request).await
+}
+
+#[tauri::command]
+pub async fn audio_play_song_track(
+    window: WebviewWindow,
+    state: tauri::State<'_, AudioManager>,
+    request: SongTrackPlayRequest,
+) -> Result<(), String> {
+    authorize(&window)?;
+    if request.song_id.is_empty() || request.song_id.len() > 128 {
+        return Err("Invalid song identifier".into());
+    }
+    if !request.position_seconds.is_finite() || request.position_seconds < 0.0 {
+        return Err("Invalid playback position".into());
+    }
+    let key = format!("song-track/{}", request.song_id);
+    let (device, config, channel_start) =
+        select_output(request.device_id.as_deref(), request.channel_start)?;
+    let resolved_device_id = device.id().map_err(|e| e.to_string())?.to_string();
+    if let Some(engine) = state.media.lock().map_err(|e| e.to_string())?.as_ref()
+        && engine.media_key == key
+        && engine.device_id == resolved_device_id
+        && engine.channel_start == channel_start
+        && !engine
+            .control
+            .state
+            .lock()
+            .map_err(|e| e.to_string())?
+            .failed
+    {
+        update_control(
+            &engine.control,
+            Some(request.position_seconds),
+            request.playing,
+            request.volume,
+            request.muted,
+        )?;
+        return Ok(());
+    }
+    let media_file = download_song_track(&window, &request.song_id).await?;
+    play_audio_file(
+        &state.media,
+        key,
+        device,
+        config,
+        resolved_device_id,
+        channel_start,
+        request.position_seconds,
+        request.volume,
+        request.muted,
+        request.playing,
+        false,
+        media_file,
+    )
 }
 
 #[tauri::command]
@@ -323,6 +389,37 @@ async fn play_uploaded_media(
     }
 
     let media_file = download_media(window, &media_id, &asset_id).await?;
+    play_audio_file(
+        engine_slot,
+        key,
+        device,
+        config,
+        resolved_device_id,
+        channel_start,
+        position_seconds,
+        volume,
+        muted,
+        playing,
+        looped,
+        media_file,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn play_audio_file(
+    engine_slot: &Mutex<Option<AudioEngine>>,
+    key: String,
+    device: Device,
+    config: SupportedStreamConfig,
+    resolved_device_id: String,
+    channel_start: u16,
+    position_seconds: f64,
+    volume: f32,
+    muted: bool,
+    playing: bool,
+    looped: bool,
+    media_file: PathBuf,
+) -> Result<(), String> {
     let control = Arc::new(PlaybackControl {
         state: Mutex::new(PlaybackState {
             samples: VecDeque::with_capacity(config.sample_rate() as usize * 3),
@@ -690,6 +787,46 @@ async fn download_media(
         ));
     }
     let path = std::env::temp_dir().join(format!("worshipviewer-audio-{}.media", Uuid::new_v4()));
+    let mut file = File::create(&path).map_err(|e| e.to_string())?;
+    let result = async {
+        while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+            file.write_all(&chunk).map_err(|e| e.to_string())?;
+        }
+        file.flush().map_err(|e| e.to_string())
+    }
+    .await;
+    if result.is_err() {
+        let _ = fs::remove_file(&path);
+    }
+    result?;
+    Ok(path)
+}
+
+async fn download_song_track(window: &WebviewWindow, song_id: &str) -> Result<PathBuf, String> {
+    let mut url = super::app_origin(window)?;
+    url.path_segments_mut()
+        .map_err(|_| "Invalid song track URL".to_owned())?
+        .extend(["api", "v1", "songs", song_id, "track", "data"]);
+    let cookies = window.cookies().map_err(|e| e.to_string())?;
+    let cookie_header = cookies
+        .iter()
+        .filter(|cookie| cookie_applies_to_url(cookie, &url))
+        .map(|cookie| format!("{}={}", cookie.name(), cookie.value()))
+        .collect::<Vec<_>>()
+        .join("; ");
+    let client = reqwest::Client::builder()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut response = client
+        .get(url)
+        .header(reqwest::header::COOKIE, cookie_header)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("Could not load song track ({})", response.status()));
+    }
+    let path = std::env::temp_dir().join(format!("worshipviewer-track-{}.mp3", Uuid::new_v4()));
     let mut file = File::create(&path).map_err(|e| e.to_string())?;
     let result = async {
         while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {

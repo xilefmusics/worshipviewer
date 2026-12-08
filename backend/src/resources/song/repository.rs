@@ -6,6 +6,7 @@ use surrealdb::types::RecordId;
 use shared::api::SongListQuery;
 use shared::song::{CreateSong, Song};
 
+use super::model::SongTrackRecord;
 use crate::error::AppError;
 
 /// Result of [`SongRepository::update_song`] (PUT upsert).
@@ -33,6 +34,32 @@ pub trait SongRepository: Send + Sync {
     ) -> Result<Vec<Song>, AppError>;
 
     async fn get_song(&self, read_teams: &[RecordId], id: &str) -> Result<Song, AppError>;
+
+    async fn get_song_track(
+        &self,
+        read_teams: &[RecordId],
+        id: &str,
+    ) -> Result<SongTrackRecord, AppError>;
+
+    async fn replace_song_track(
+        &self,
+        write_teams: &[RecordId],
+        id: &str,
+        track: SongTrackRecord,
+    ) -> Result<Option<SongTrackRecord>, AppError>;
+
+    async fn patch_song_track_offset(
+        &self,
+        write_teams: &[RecordId],
+        id: &str,
+        offset_samples: u64,
+    ) -> Result<SongTrackRecord, AppError>;
+
+    async fn delete_song_track(
+        &self,
+        write_teams: &[RecordId],
+        id: &str,
+    ) -> Result<Option<SongTrackRecord>, AppError>;
 
     async fn create_song(&self, owner: RecordId, song: CreateSong) -> Result<Song, AppError>;
 

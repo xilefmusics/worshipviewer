@@ -1,5 +1,6 @@
 use crate::blob::BlobLink;
 use crate::patch::Patch;
+use crate::song::SongTrack;
 use chordlib::inputs::chord_pro;
 use chordlib::outputs::{FormatChordPro, FormatHTML};
 use chordlib::types::{ChordRepresentation, Section, SimpleChord, Song as ChordSong};
@@ -32,6 +33,9 @@ pub struct Song {
     pub not_a_song: bool,
     /// Linked blob assets (`id` is the blob resource identifier).
     pub blobs: Vec<BlobLink>,
+    /// Optional audio track attached to the song.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track: Option<SongTrack>,
     /// ChordPro-derived payload (sections, lyrics, metadata); see `SongDataSchema` in the OpenAPI components.
     #[cfg_attr(feature = "backend", schema(value_type = SongDataSchema))]
     pub data: ChordSong,
@@ -261,6 +265,7 @@ impl From<CreateSong> for Song {
             owner: String::new(),
             not_a_song: value.not_a_song,
             blobs: value.blobs,
+            track: None,
             data: value.data,
             user_specific_addons: SongUserSpecificAddons::default(),
         }

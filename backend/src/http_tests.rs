@@ -3682,7 +3682,9 @@ mod media_asset_http {
 
     use crate::http_tests::{build_app_with_api_limits, create_session_token};
     use crate::settings::Settings;
-    use crate::test_helpers::{TeamFixture, media_service, test_db};
+    use crate::test_helpers::{
+        TeamFixture, create_song_with_title, create_user, media_service, test_db,
+    };
 
     fn media_test_settings() -> Settings {
         Settings {
@@ -4942,6 +4944,127 @@ mod media_asset_http {
             test::call_service(&app, request).await.status(),
             StatusCode::BAD_REQUEST
         );
+    }
+
+    /// BLC-SONG-023: tracks are MP3 uploads linked one-to-one to songs and expose range playback.
+    #[actix_web::test]
+    async fn song_track_upload_patch_stream_and_delete() {
+        let db = test_db().await.unwrap();
+        let user = create_user(&db, "song-track-http@test.local")
+            .await
+            .unwrap();
+        let song = create_song_with_title(&db, &user, "Track hymn")
+            .await
+            .unwrap();
+        let token = create_session_token(&db, user).await.unwrap();
+        let app = test::init_service(build_app_with_api_limits(
+            db,
+            50,
+            200,
+            Some(media_test_settings()),
+        ))
+        .await;
+
+        let mut mp3 = vec![0xff, 0xfb, 0x90, 0xc4];
+        mp3.resize(417, 0);
+        let response = test::call_service(
+            &app,
+            test::TestRequest::post()
+                .uri("/api/v1/media/upload-sessions")
+                .insert_header(("Authorization", format!("Bearer {token}")))
+                .set_json(CreateUploadSession {
+                    target: UploadSessionTarget::SongTrack {
+                        song_id: song.id.clone(),
+                        offset_samples: 1234,
+                    },
+                    sources: vec![UploadSourceDescriptor {
+                        byte_length: mp3.len() as u64,
+                        content_type: Some("audio/mpeg".into()),
+                    }],
+                })
+                .to_request(),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let session: UploadSession = test::read_body_json(response).await;
+        let response = test::call_service(
+            &app,
+            test::TestRequest::put()
+                .uri(&format!(
+                    "/api/v1/media/upload-sessions/{}/sources/0/chunks/0",
+                    session.id
+                ))
+                .insert_header(("Authorization", format!("Bearer {token}")))
+                .insert_header((CONTENT_TYPE, "application/octet-stream"))
+                .set_payload(mp3)
+                .to_request(),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let response = test::call_service(
+            &app,
+            test::TestRequest::post()
+                .uri(&format!(
+                    "/api/v1/media/upload-sessions/{}/complete",
+                    session.id
+                ))
+                .insert_header(("Authorization", format!("Bearer {token}")))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::CREATED);
+        let uploaded: serde_json::Value = test::read_body_json(response).await;
+        assert_eq!(uploaded["format"], "mp3");
+        assert_eq!(uploaded["offset_samples"], 1234);
+        assert_eq!(uploaded["sample_rate_hz"], 44_100);
+
+        let response = test::call_service(
+            &app,
+            test::TestRequest::patch()
+                .uri(&format!("/api/v1/songs/{}/track", song.id))
+                .insert_header(("Authorization", format!("Bearer {token}")))
+                .set_json(serde_json::json!({ "offset_samples": 9999 }))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let patched: serde_json::Value = test::read_body_json(response).await;
+        assert_eq!(patched["offset_samples"], 9999);
+
+        let response = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri(&format!("/api/v1/songs/{}/track/data", song.id))
+                .insert_header(("Authorization", format!("Bearer {token}")))
+                .insert_header((RANGE, "bytes=0-3"))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(response.headers().get(CONTENT_TYPE).unwrap(), "audio/mpeg");
+        assert_eq!(
+            &test::read_body(response).await[..],
+            &[0xff, 0xfb, 0x90, 0xc4]
+        );
+
+        let response = test::call_service(
+            &app,
+            test::TestRequest::delete()
+                .uri(&format!("/api/v1/songs/{}/track", song.id))
+                .insert_header(("Authorization", format!("Bearer {token}")))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NO_CONTENT);
+        let response = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri(&format!("/api/v1/songs/{}/track", song.id))
+                .insert_header(("Authorization", format!("Bearer {token}")))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 }
 

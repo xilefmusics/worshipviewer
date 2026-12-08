@@ -1,5 +1,7 @@
 use actix_web::{
-    HttpRequest, HttpResponse, Scope, delete, get, head, post, put,
+    HttpRequest, HttpResponse, Scope, delete, get, head,
+    http::header,
+    post, put,
     web::{self, Data, Json, Path, ReqData},
 };
 
@@ -7,9 +9,8 @@ use std::sync::Arc;
 
 use futures_util::StreamExt;
 use shared::MediaAssetKind;
-use shared::media::{
-    CreateUploadSession, Media, UploadSession, UploadSessionTarget, UploadedMediaKind,
-};
+use shared::media::{CreateUploadSession, UploadSession, UploadSessionTarget, UploadedMediaKind};
+use shared::song::{SongTrack, SongTrackFormat};
 
 use crate::auth::AuthorizationContext;
 use crate::docs::Problem;
@@ -17,6 +18,8 @@ use crate::error::AppError;
 use crate::http_range::file_data_response;
 use crate::resources::media::deck_processor::{app_error_from_failure, detect_deck_source_kind};
 use crate::resources::media::processing::UploadedSource;
+use crate::resources::media_asset::storage::MediaAssetStorage;
+use crate::resources::song::service::SongServiceHandle;
 use crate::temp_work_dir::TempWorkDir;
 
 fn normalized_upload_content_type(
@@ -43,6 +46,22 @@ fn normalized_upload_content_type(
         MediaAssetKind::Image | MediaAssetKind::Pdf | MediaAssetKind::Svg => {
             Ok("application/octet-stream".into())
         }
+    }
+}
+
+fn normalized_song_track_content_type(
+    content_type: Option<&str>,
+) -> Result<&'static str, AppError> {
+    let value = content_type
+        .unwrap_or("application/octet-stream")
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    match value.as_str() {
+        "audio/mpeg" | "audio/mp3" | "application/octet-stream" => Ok("audio/mpeg"),
+        _ => Err(AppError::invalid_request("song tracks must be MP3 audio")),
     }
 }
 use crate::settings::MediaAssetUploadLimits;
@@ -98,9 +117,15 @@ impl Drop for UploadSessionCleanup {
 #[post("/upload-sessions")]
 async fn begin_upload_session(
     svc: Data<MediaAssetServiceHandle>,
+    song_svc: Data<SongServiceHandle>,
     ctx: ReqData<AuthorizationContext>,
     request: Json<CreateUploadSession>,
 ) -> Result<HttpResponse, AppError> {
+    if let UploadSessionTarget::SongTrack { song_id, .. } = &request.target {
+        song_svc
+            .require_song_track_write_access_for_user(&ctx, song_id)
+            .await?;
+    }
     let session = svc.begin_upload_session(&ctx, request.into_inner()).await?;
     Ok(HttpResponse::Created().json(session))
 }
@@ -149,8 +174,8 @@ async fn upload_session_chunk(
     path = "/api/v1/media/upload-sessions/{id}/complete",
     params(("id" = String, Path, description = "Upload session identifier")),
     responses(
-        (status = 200, description = "Existing media asset upload finalized", body = Media),
-        (status = 201, description = "New uploaded media created", body = Media),
+        (status = 200, description = "Existing media asset or song track upload finalized; response body is the corresponding resource", body = serde_json::Value),
+        (status = 201, description = "New uploaded media or song track created; response body is the corresponding resource", body = serde_json::Value),
         (status = 400, description = "Session is incomplete or source is invalid", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "Session not found or write access denied", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "Media changed concurrently", body = Problem, content_type = "application/problem+json")
@@ -161,6 +186,7 @@ async fn upload_session_chunk(
 #[post("/upload-sessions/{id}/complete")]
 async fn complete_upload_session(
     svc: Data<MediaAssetServiceHandle>,
+    song_svc: Data<SongServiceHandle>,
     processing: Data<Arc<crate::resources::media::processing::MediaProcessingHandle>>,
     limits: Data<MediaAssetUploadLimits>,
     ctx: ReqData<AuthorizationContext>,
@@ -256,6 +282,65 @@ async fn complete_upload_session(
                 )
                 .await?;
             Ok(HttpResponse::Ok().json(media))
+        }
+        UploadSessionTarget::SongTrack {
+            song_id,
+            offset_samples,
+        } => {
+            if offset_samples > i64::MAX as u64 {
+                return Err(AppError::invalid_request(
+                    "offset_samples exceeds the supported range",
+                ));
+            }
+            song_svc
+                .require_song_track_write_access_for_user(&ctx, &song_id)
+                .await?;
+            let descriptor = &state.sources[0];
+            if descriptor.byte_length > limits.audio_max_bytes as u64 {
+                return Err(AppError::payload_too_large());
+            }
+            let _content_type =
+                normalized_song_track_content_type(descriptor.content_type.as_deref())?;
+            let sample_rate_hz =
+                crate::resources::song::track_audio::mp3_sample_rate_hz(&source_paths[0])?;
+            let asset_id = uuid::Uuid::new_v4().simple().to_string();
+            let (byte_length, etag) = svc
+                .storage
+                .ingest_final_from_path(&source_paths[0], &asset_id)?;
+            if byte_length != descriptor.byte_length {
+                svc.storage.delete_final_file(&asset_id);
+                return Err(AppError::invalid_request(
+                    "stored track length does not match its descriptor",
+                ));
+            }
+            let track = SongTrack {
+                id: asset_id.clone(),
+                format: SongTrackFormat::Mp3,
+                offset_samples,
+                sample_rate_hz,
+                byte_length,
+            };
+            let old_track = match song_svc
+                .replace_song_track_for_user(&ctx, &song_id, track.clone(), etag)
+                .await
+            {
+                Ok(old_track) => old_track,
+                Err(error) => {
+                    svc.storage.delete_final_file(&asset_id);
+                    return Err(error);
+                }
+            };
+            let was_replacement = old_track.is_some();
+            if let Some(old_track) = old_track {
+                svc.storage.delete_final_file(&old_track.id);
+            }
+            if was_replacement {
+                Ok(HttpResponse::Ok().json(track))
+            } else {
+                Ok(HttpResponse::Created()
+                    .insert_header((header::LOCATION, format!("/api/v1/songs/{song_id}/track")))
+                    .json(track))
+            }
         }
     }
 }

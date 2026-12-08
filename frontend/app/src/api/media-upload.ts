@@ -1,9 +1,11 @@
 import { parseProblemResponse } from '@/api/problem'
+import type { components } from '@/api/schema'
 import type { Media } from '@/api/media'
 import { nativeMediaAssetUrl } from '@/lib/native-media-cache'
 
 export type UploadMediaKind = 'video' | 'audio' | 'image' | 'pdf' | 'svg'
 type CreateUploadedMediaKind = 'image' | 'video' | 'audio' | 'slide_deck'
+type SongTrack = components['schemas']['SongTrack']
 
 interface UploadSession {
   id: string
@@ -28,6 +30,10 @@ export function mediaAssetDataUrl(mediaId: string, assetId: string): string {
   const offlineUrl = nativeMediaAssetUrl(assetId)
   if (offlineUrl) return offlineUrl
   return apiUrl(`/api/v1/media/${encodeURIComponent(mediaId)}/assets/${encodeURIComponent(assetId)}/data`)
+}
+
+export function songTrackDataUrl(songId: string): string {
+  return apiUrl(`/api/v1/songs/${encodeURIComponent(songId)}/track/data`)
 }
 
 function xhrRequest(
@@ -113,12 +119,12 @@ async function abortUpload(sessionId: string): Promise<void> {
   }
 }
 
-async function uploadSession(args: {
+async function uploadSession<T>(args: {
   target: unknown
   sources: UploadSource[]
   onProgress?: (ratio: number) => void
   signal?: AbortSignal
-}): Promise<Media> {
+}): Promise<T> {
   if (args.sources.length === 0 || args.sources.some(({ file }) => file.size === 0)) {
     throw new Error('upload_failed')
   }
@@ -149,7 +155,7 @@ async function uploadSession(args: {
       null,
       args.signal,
     )
-    return JSON.parse(response) as Media
+    return JSON.parse(response) as T
   } catch (error) {
     await abortUpload(session.id)
     throw error
@@ -172,7 +178,7 @@ export async function uploadMediaSource(args: {
     ...(args.replacePage ? { replace_page: args.replacePage } : {}),
     ...(args.role ? { role: args.role } : {}),
   }
-  return uploadSession({
+  return uploadSession<Media>({
     target,
     sources: [{ file: args.file, contentType: args.file.type || 'application/octet-stream' }],
     onProgress: args.onProgress,
@@ -194,12 +200,37 @@ export async function createUploadedMedia(args: {
     ...(args.owner ? { owner: args.owner } : {}),
     ...(args.isBackground ? { is_background: true } : {}),
   }
-  return uploadSession({
+  return uploadSession<Media>({
     target: { type: 'create', kind: args.kind, metadata },
     sources: args.files.map((file) => ({
       file,
       contentType: file.type || 'application/octet-stream',
     })),
+    onProgress: args.onProgress,
+    signal: args.signal,
+  })
+}
+
+export async function uploadSongTrack(args: {
+  songId: string
+  file: File
+  offsetSamples: number
+  onProgress?: (ratio: number) => void
+  signal?: AbortSignal
+}): Promise<SongTrack> {
+  if (!args.file.name.toLowerCase().endsWith('.mp3')) {
+    throw new Error('track_must_be_mp3')
+  }
+  if (!Number.isSafeInteger(args.offsetSamples) || args.offsetSamples < 0) {
+    throw new Error('invalid_track_offset')
+  }
+  return uploadSession<SongTrack>({
+    target: {
+      type: 'song_track',
+      song_id: args.songId,
+      offset_samples: args.offsetSamples,
+    },
+    sources: [{ file: args.file, contentType: args.file.type || 'application/octet-stream' }],
     onProgress: args.onProgress,
     signal: args.signal,
   })

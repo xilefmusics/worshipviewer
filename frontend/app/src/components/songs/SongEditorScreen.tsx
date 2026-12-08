@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 
 import { SongEditorCompose } from '@/components/songs/SongEditorCompose'
 import { SongEditorSource } from '@/components/songs/SongEditorSource'
+import { SongTrackEditor } from '@/components/songs/SongTrackEditor'
 import { PlusIcon } from '@/components/icons/lucide-animated/plus-icon'
 import { TrashIcon } from '@/components/icons/lucide-animated/trash-icon'
 import {
@@ -1000,6 +1001,11 @@ export function SongEditorScreen({ songId }: { songId: string }) {
             </div>
           </div>
           </div>
+          <SongTrackEditor
+            songId={songId}
+            track={detail.track}
+            disabled={!editable || offlineFrozen}
+          />
           <div className="grid min-h-0 gap-3">
             {effectiveParseError ? (
               <p className="text-sm text-[var(--color-muted-foreground)]">
