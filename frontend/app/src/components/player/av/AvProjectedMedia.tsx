@@ -1,7 +1,11 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-import { mediaAssetDataUrl } from '@/api/media-upload'
+import {
+  isSongTrackAssetId,
+  mediaAssetDataUrl,
+  songTrackDataUrl,
+} from '@/api/media-upload'
 import {
   AV_PLAYBACK_ERROR_AUTOPLAY,
   AV_PLAYBACK_ERROR_LOAD,
@@ -192,7 +196,9 @@ export function AvProjectedMedia({ command, onAck }: AvProjectedMediaProps) {
       return
     }
 
-    const nextSrc = mediaAssetDataUrl(content.mediaId, content.assetId)
+    const nextSrc = content.type === 'audio' && isSongTrackAssetId(content.assetId)
+      ? songTrackDataUrl(content.mediaId)
+      : mediaAssetDataUrl(content.mediaId, content.assetId)
     if (el.getAttribute('src') !== nextSrc) {
       endedRef.current = false
       lastAckRef.current = null
@@ -232,17 +238,13 @@ export function AvProjectedMedia({ command, onAck }: AvProjectedMediaProps) {
         try {
           if (nativeAudio) {
             const route = readAvAudioRoute()
-            await invoke('audio_play_uploaded_media', {
-              request: {
-                mediaId: content.mediaId,
-                assetId: content.assetId,
-                deviceId: route.deviceId,
-                channelStart: route.channelStart,
-                positionSeconds: actions.seekMs == null ? el.currentTime : actions.seekMs / 1000,
-                volume: actions.volume,
-                muted: actions.muted,
-                playing: actions.play || !el.paused,
-              },
+            await playNativeAvMedia(content, {
+              deviceId: route.deviceId,
+              channelStart: route.channelStart,
+              positionSeconds: actions.seekMs == null ? el.currentTime : actions.seekMs / 1000,
+              volume: actions.volume,
+              muted: actions.muted,
+              playing: actions.play || !el.paused,
             })
             audioErrorReportedRef.current = false
           }
@@ -278,17 +280,13 @@ export function AvProjectedMedia({ command, onAck }: AvProjectedMediaProps) {
             audioRecoveryPendingRef.current = true
             const route = readAvAudioRoute()
             audioRouteKeyRef.current = JSON.stringify(route)
-            void invoke('audio_play_uploaded_media', {
-              request: {
-                mediaId: content.mediaId,
-                assetId: content.assetId,
-                deviceId: route.deviceId,
-                channelStart: route.channelStart,
-                positionSeconds: el.currentTime,
-                volume: volumeRef.current,
-                muted: mutedRef.current,
-                playing: true,
-              },
+            void playNativeAvMedia(content, {
+              deviceId: route.deviceId,
+              channelStart: route.channelStart,
+              positionSeconds: el.currentTime,
+              volume: volumeRef.current,
+              muted: mutedRef.current,
+              playing: true,
             }).catch((cause) => {
               onAckRef.current(false, snapshot(el, 'error', loopRef.current), playbackError(AV_PLAYBACK_ERROR_LOAD, String(cause)))
             }).finally(() => { audioRecoveryPendingRef.current = false })
@@ -308,17 +306,13 @@ export function AvProjectedMedia({ command, onAck }: AvProjectedMediaProps) {
           if (routeKey !== audioRouteKeyRef.current) {
             audioRouteKeyRef.current = routeKey
             if (nativeState.playing) {
-              void invoke('audio_play_uploaded_media', {
-                request: {
-                  mediaId: content.mediaId,
-                  assetId: content.assetId,
-                  deviceId: route.deviceId,
-                  channelStart: route.channelStart,
-                  positionSeconds: nativeState.positionSeconds,
-                  volume: volumeRef.current,
-                  muted: mutedRef.current,
-                  playing: true,
-                },
+              void playNativeAvMedia(content, {
+                deviceId: route.deviceId,
+                channelStart: route.channelStart,
+                positionSeconds: nativeState.positionSeconds,
+                volume: volumeRef.current,
+                muted: mutedRef.current,
+                playing: true,
               }).catch((cause) => {
                 onAckRef.current(false, snapshot(el, 'error', loopRef.current), playbackError(AV_PLAYBACK_ERROR_LOAD, String(cause)))
               })
@@ -375,4 +369,32 @@ export function AvProjectedMedia({ command, onAck }: AvProjectedMediaProps) {
       )}
     </div>
   )
+}
+
+function playNativeAvMedia(
+  content: AvProjectionCommand['content'],
+  options: {
+    deviceId: string | null
+    channelStart: number
+    positionSeconds: number
+    volume: number
+    muted: boolean
+    playing: boolean
+  },
+): Promise<unknown> {
+  if (content.type === 'audio' && isSongTrackAssetId(content.assetId)) {
+    return invoke('audio_play_song_track', {
+      request: { songId: content.mediaId, ...options },
+    })
+  }
+  if (content.type === 'audio' || content.type === 'video') {
+    return invoke('audio_play_uploaded_media', {
+      request: {
+        mediaId: content.mediaId,
+        assetId: content.assetId,
+        ...options,
+      },
+    })
+  }
+  return Promise.reject(new Error('Unsupported AV audio content.'))
 }
