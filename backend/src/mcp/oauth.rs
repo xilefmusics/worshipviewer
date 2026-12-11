@@ -1332,12 +1332,14 @@ mod tests {
         assert_eq!(response.status(), 200);
         let result: Value = test::read_body_json(response).await;
         let tools = result["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 16);
+        assert_eq!(tools.len(), 18);
         let names: std::collections::HashSet<&str> = tools
             .iter()
             .map(|tool| tool["name"].as_str().unwrap())
             .collect();
         for name in [
+            "ultimate_guitar_html_to_worship_pro",
+            "format_worship_pro",
             "search_songs",
             "get_song",
             "search_setlists",
@@ -1374,6 +1376,83 @@ mod tests {
             assert_eq!(tool["annotations"]["destructiveHint"], false);
             assert_eq!(tool["annotations"]["openWorldHint"], false);
         }
+        let format_response = test::call_service(
+            &app,
+            call(
+                &initial.access_token,
+                json!({
+                    "jsonrpc":"2.0",
+                    "id":7,
+                    "method":"tools/call",
+                    "params":{
+                        "name":"format_worship_pro",
+                        "arguments":{"source":"{title: Test Song}\n{key: C}\n{section: Verse}\n[C]Hello"}
+                    }
+                }),
+            ),
+        )
+        .await;
+        let format_result: Value = test::read_body_json(format_response).await;
+        assert!(format_result.get("result").is_some(), "{format_result}");
+        let format_text = format_result["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap();
+        assert!(format_text.contains("Test Song"), "{format_text}");
+        assert!(format_text.contains("[C]Hello"), "{format_text}");
+
+        let ultimate_guitar_store = json!({
+            "store": {
+                "page": {
+                    "data": {
+                        "tab_view": {
+                            "wiki_tab": {"content": "Tempo: 120\n[Verse 1]\n[tab][ch]C[/ch]\nTest lyrics[/tab]"}
+                        },
+                        "tab": {
+                            "song_name": "Test Song",
+                            "artist_name": "Test Artist",
+                            "tonality_name": "C"
+                        }
+                    }
+                }
+            }
+        });
+        let ultimate_guitar_html = format!(
+            "<html><body><div class=\"js-store\" data-content=\"{}\"></div></body></html>",
+            ultimate_guitar_store.to_string().replace('"', "&quot;")
+        );
+        let ultimate_guitar_response = test::call_service(
+            &app,
+            call(
+                &initial.access_token,
+                json!({
+                    "jsonrpc":"2.0",
+                    "id":8,
+                    "method":"tools/call",
+                    "params":{
+                        "name":"ultimate_guitar_html_to_worship_pro",
+                        "arguments":{"source":ultimate_guitar_html}
+                    }
+                }),
+            ),
+        )
+        .await;
+        let ultimate_guitar_result: Value = test::read_body_json(ultimate_guitar_response).await;
+        assert!(
+            ultimate_guitar_result.get("result").is_some(),
+            "{ultimate_guitar_result}"
+        );
+        let ultimate_guitar_text = ultimate_guitar_result["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap();
+        assert!(
+            ultimate_guitar_text.contains("Test Song"),
+            "{ultimate_guitar_text}"
+        );
+        assert!(
+            ultimate_guitar_text.contains("[C]Test lyrics"),
+            "{ultimate_guitar_text}"
+        );
+
         for (id, allowed) in [(&own_song.id, true), (&other_song.id, false)] {
             let response = test::call_service(&app, call(&initial.access_token, json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_song","arguments":{"id":id}}}))).await;
             let result: Value = test::read_body_json(response).await;
