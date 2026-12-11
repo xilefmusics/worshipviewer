@@ -21,6 +21,8 @@ Users sign in through Worship Viewer's existing Google OIDC or email OTP login a
 
 | Tool | Input | Result |
 | --- | --- | --- |
+| `ultimate_guitar_html_to_worship_pro` | `source` (Ultimate Guitar HTML string) | Parsed song as Worship Pro text; invalid or unsupported HTML returns a parser error. Requires only `music:read` and does not modify database records. |
+| `format_worship_pro` | `source` (Worship Pro string) | Canonically formatted Worship Pro string; invalid input returns a parser error. Requires only `music:read` and does not modify database records. |
 | `search_songs` | Optional `q`, `team`, `lang`, `tag`, `sort`, `page`, `page_size` | Matching songs and total count |
 | `get_song` | `id` | One song |
 | `search_setlists` | Optional `q`, `team`, `page`, `page_size` | Matching setlists and total count |

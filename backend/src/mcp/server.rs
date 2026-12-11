@@ -5,12 +5,19 @@ use actix_web::{
     web::{self, Data},
 };
 use bytes::Bytes;
+use chordlib::{
+    inputs::{chord_pro, ultimate_guitar},
+    outputs::FormatChordPro,
+};
 use futures_util::{StreamExt, TryStreamExt};
 use http_body_util::{BodyExt, Full};
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
     handler::server::wrapper::Parameters,
-    model::{CallToolResult, Implementation, ProtocolVersion, ServerCapabilities, ServerConfig},
+    model::{
+        CallToolResult, ContentBlock, Implementation, ProtocolVersion, ServerCapabilities,
+        ServerConfig,
+    },
     service::RequestContext,
     tool, tool_handler, tool_router,
     transport::streamable_http_server::{
@@ -77,6 +84,18 @@ struct SongSearchArgs {
     tag: Option<String>,
     #[serde(default)]
     sort: Option<String>,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+struct WorshipProFormatArgs {
+    /// Worship Pro song source to validate and format.
+    source: String,
+}
+
+#[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
+struct UltimateGuitarHtmlArgs {
+    /// Ultimate Guitar page HTML source to parse into Worship Pro.
+    source: String,
 }
 
 #[derive(Debug, Deserialize, rmcp::schemars::JsonSchema)]
@@ -194,6 +213,52 @@ struct TeamSummary {
 
 #[tool_router]
 impl McpServer {
+    #[tool(
+        name = "ultimate_guitar_html_to_worship_pro",
+        description = "Parse Ultimate Guitar page HTML and return the song as Worship Pro text. Invalid or unsupported HTML returns a parser error. Requires only music:read and does not modify database records.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn ultimate_guitar_html_to_worship_pro(
+        &self,
+        Parameters(args): Parameters<UltimateGuitarHtmlArgs>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        request_authorization(&context)?;
+        let song = ultimate_guitar::load_html(&args.source).map_err(|error| {
+            ErrorData::invalid_params(format!("Invalid Ultimate Guitar HTML: {error}"), None)
+        })?;
+        let worship_pro = (&song).format_chord_pro(None, None, None, true);
+        Ok(CallToolResult::success(vec![ContentBlock::text(
+            worship_pro,
+        )]))
+    }
+
+    #[tool(
+        name = "format_worship_pro",
+        description = "Validate and canonically format a Worship Pro song source. Returns the formatted Worship Pro string; invalid source returns a parser error. Requires only music:read and does not modify database records.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn format_worship_pro(
+        &self,
+        Parameters(args): Parameters<WorshipProFormatArgs>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        request_authorization(&context)?;
+        let song = chord_pro::load_string(&args.source).map_err(|error| {
+            ErrorData::invalid_params(format!("Invalid Worship Pro content: {error}"), None)
+        })?;
+        let formatted = (&song).format_chord_pro(None, None, None, true);
+        Ok(CallToolResult::success(vec![ContentBlock::text(formatted)]))
+    }
+
     #[tool(
         name = "search_songs",
         description = "Search songs the signed-in user can read. Supports q, team, language, tag, sort, page, and page_size.",
