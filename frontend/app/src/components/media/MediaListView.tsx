@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
+import { fetchSongsPage, type Song } from '@/api/list-fetch'
 import {
   deleteMedia,
   duplicateMedia,
@@ -17,7 +18,7 @@ import {
   updateMedia,
   type Media,
 } from '@/api/media'
-import { mediaAssetDataUrl } from '@/api/media-upload'
+import { mediaAssetDataUrl, songTrackMediaRouteId } from '@/api/media-upload'
 import { ArrowRightLeftIcon } from '@/components/icons/arrow-right-left-icon'
 import { CopyIcon } from '@/components/icons/lucide-animated/copy-icon'
 import { LayersIcon } from '@/components/icons/lucide-animated/layers-icon'
@@ -70,9 +71,11 @@ import { cn } from '@/lib/utils'
 export function MediaListView({
   backgroundOnly = false,
   offlineOnly = false,
+  includeTracks = false,
 }: {
   backgroundOnly?: boolean
   offlineOnly?: boolean
+  includeTracks?: boolean
 }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
@@ -93,6 +96,19 @@ export function MediaListView({
     queryFn: ({ pageParam, signal }) => fetchMediaPage(queryClient, { page: pageParam as number, q: debouncedQ, teamId: selectedTeamId, isBackground: backgroundOnly ? true : undefined, signal }),
     getNextPageParam: (_last, all) => getNextPageIndex(all),
   })
+  const trackQueryEnabled = includeTracks && !effectiveOfflineOnly
+  const trackQuery = useInfiniteQuery({
+    queryKey: ['media', 'songTracks', debouncedQ, selectedTeamId],
+    enabled: trackQueryEnabled,
+    initialPageParam: 0,
+    queryFn: ({ pageParam, signal }) => fetchSongsPage(queryClient, {
+      page: pageParam as number,
+      q: debouncedQ,
+      teamId: selectedTeamId,
+      signal,
+    }),
+    getNextPageParam: (_last, all) => getNextPageIndex(all),
+  })
   const offlineQueries = useQueries({
     queries: effectiveOfflineOnly
       ? offlineMediaIds.map((mediaId) => ({
@@ -104,6 +120,9 @@ export function MediaListView({
   })
   const items = useMemo(() => query.data?.pages.flatMap((page) => page.items) ?? [], [query.data?.pages])
   const offlineItems = offlineQueries.flatMap((result) => (result.data ? [result.data] : []))
+  const trackItems = trackQueryEnabled
+    ? trackQuery.data?.pages.flatMap((page) => page.items).filter((song) => song.track != null) ?? []
+    : []
   const visibleItems = useMemo(() => {
     if (!effectiveOfflineOnly) return items
     const searchText = debouncedQ.trim().toLocaleLowerCase()
@@ -114,16 +133,20 @@ export function MediaListView({
       (!searchText || media.title.toLocaleLowerCase().includes(searchText)),
     )
   }, [backgroundOnly, debouncedQ, effectiveOfflineOnly, items, offlineItems, selectedTeamId])
-  const listIsPending = effectiveOfflineOnly ? offlineQueries.some((result) => result.isPending) : query.isPending
+  const listIsPending =
+    (effectiveOfflineOnly ? offlineQueries.some((result) => result.isPending) : query.isPending) ||
+    (trackQueryEnabled && trackQuery.isPending)
   const listIsError = effectiveOfflineOnly
     ? offlineQueries.length > 0 && offlineQueries.every((result) => result.isError)
     : query.isError
+  const anyListError = listIsError || (trackQueryEnabled && trackQuery.isError)
   const retryList = () => {
     if (effectiveOfflineOnly) {
       void Promise.all(offlineQueries.filter((result) => result.isError).map((result) => result.refetch()))
     } else {
       void query.refetch()
     }
+    if (trackQueryEnabled) void trackQuery.refetch()
   }
   const [deleteTarget, setDeleteTarget] = useState<Media | null>(null)
   const [moveTarget, setMoveTarget] = useState<Media | null>(null)
@@ -150,6 +173,7 @@ export function MediaListView({
               search: {
                 is_background: backgroundOnly ? undefined : 'true',
                 offline_only: effectiveOfflineOnly ? 'true' : undefined,
+                include_tracks: includeTracks ? 'true' : undefined,
               },
             })
           }
@@ -162,6 +186,30 @@ export function MediaListView({
         >
           {t('media.list.backgroundOnly')}
         </button>
+        {!effectiveOfflineOnly ? (
+          <button
+            type="button"
+            aria-pressed={includeTracks}
+            onClick={() =>
+              void navigate({
+                to: '/media',
+                search: {
+                  is_background: backgroundOnly ? 'true' : undefined,
+                  offline_only: undefined,
+                  include_tracks: includeTracks ? undefined : 'true',
+                },
+              })
+            }
+            className={cn(
+              'rounded-full border px-3 py-1.5 text-sm font-medium transition-colors',
+              includeTracks
+                ? 'border-transparent bg-[var(--color-primary)] text-[var(--color-primary-foreground)]'
+                : 'border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-muted-foreground)] hover:bg-[var(--color-muted)]',
+            )}
+          >
+            {t('media.list.includeTracks')}
+          </button>
+        ) : null}
         {nativeApp ? (
           <button
             type="button"
@@ -172,6 +220,7 @@ export function MediaListView({
                 search: {
                   is_background: backgroundOnly ? 'true' : undefined,
                   offline_only: effectiveOfflineOnly ? undefined : 'true',
+                  include_tracks: includeTracks ? 'true' : undefined,
                 },
               })
             }
@@ -188,14 +237,14 @@ export function MediaListView({
       </div>
       <div className="min-h-0">
       {listIsPending ? <MediaSkeleton /> : null}
-      {listIsError ? <div className="flex flex-col items-center gap-3 py-12 text-center"><p className="text-sm text-[var(--color-muted-foreground)]">{t('media.list.error')}</p><Button variant="outline" onClick={retryList}>{t('hub.error.retry')}</Button></div> : null}
-      {!listIsPending && !listIsError && visibleItems.length === 0 ? (
+      {anyListError ? <div className="flex flex-col items-center gap-3 py-12 text-center"><p className="text-sm text-[var(--color-muted-foreground)]">{t('media.list.error')}</p><Button variant="outline" onClick={retryList}>{t('hub.error.retry')}</Button></div> : null}
+      {!listIsPending && !anyListError && visibleItems.length + trackItems.length === 0 ? (
         <div className="flex flex-col items-center gap-3 py-16 text-center">
           <p className="text-sm text-[var(--color-muted-foreground)]">{debouncedQ.trim() ? t('media.list.noResults') : effectiveOfflineOnly ? t('media.list.noOfflineMedia') : backgroundOnly ? t('media.list.noBackgrounds') : selectedTeamId ? t('media.list.filteredEmpty') : t('media.list.empty')}</p>
           {debouncedQ.trim() ? <Button size="sm" variant="outline" onClick={() => setQInput('')}>{t('hub.empty.clearSearch')}</Button> : null}
         </div>
       ) : null}
-      {!listIsError && visibleItems.map((media) => (
+      {!anyListError && visibleItems.map((media) => (
         <MediaRow
           key={media.id}
           media={media}
@@ -214,7 +263,22 @@ export function MediaListView({
           onDelete={() => setDeleteTarget(media)}
         />
       ))}
-      {!effectiveOfflineOnly && query.hasNextPage ? <div className="flex justify-center py-4"><Button variant="outline" size="sm" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>{query.isFetchingNextPage ? t('common.load') : t('hub.loadMore')}</Button></div> : null}
+      {!anyListError && trackItems.map((song) => <SongTrackRow key={song.id} song={song} />)}
+      {(!effectiveOfflineOnly && query.hasNextPage) || (trackQueryEnabled && trackQuery.hasNextPage) ? (
+        <div className="flex justify-center py-4">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={query.isFetchingNextPage || trackQuery.isFetchingNextPage}
+            onClick={() => {
+              if (!effectiveOfflineOnly && query.hasNextPage) void query.fetchNextPage()
+              if (trackQueryEnabled && trackQuery.hasNextPage) void trackQuery.fetchNextPage()
+            }}
+          >
+            {query.isFetchingNextPage || trackQuery.isFetchingNextPage ? t('common.load') : t('hub.loadMore')}
+          </Button>
+        </div>
+      ) : null}
       </div>
 
       <AlertDialog open={deleteTarget != null} onOpenChange={(open) => !open && setDeleteTarget(null)}>
@@ -224,6 +288,48 @@ export function MediaListView({
         </AlertDialogContent>
       </AlertDialog>
       <MoveMediaDialog media={moveTarget} onClose={() => setMoveTarget(null)} />
+    </div>
+  )
+}
+
+function SongTrackRow({ song }: { song: Song }) {
+  const { t } = useTranslation()
+  const navigate = useNavigate()
+  const title = song.data.titles?.[0]?.trim() || '—'
+  const artists = song.data.artists?.filter(Boolean).join(', ')
+
+  return (
+    <div className="flex min-h-16 items-center gap-3 border-b border-[var(--color-border)] py-2 last:border-b-0">
+      <button
+        type="button"
+        onClick={() =>
+          void navigate({
+            to: '/player/media/$mediaId',
+            params: { mediaId: songTrackMediaRouteId(song.id) },
+          })
+        }
+        className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-1 py-1 text-left outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]"
+        aria-label={t('media.row.openAria', { title, kind: t('media.kinds.track') })}
+      >
+        <span
+          aria-hidden="true"
+          className="flex h-12 w-16 shrink-0 items-center justify-center rounded-md border border-[var(--color-border)] bg-[var(--color-muted)]/30 text-2xl text-[var(--color-muted-foreground)]"
+        >
+          ♫
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate font-medium">{title}</span>
+          <span className="flex min-w-0 items-center gap-2 text-sm text-[var(--color-muted-foreground)]">
+            <span>{t('media.kinds.track')}</span>
+            {artists ? (
+              <>
+                <span aria-hidden>·</span>
+                <span className="min-w-0 truncate">{artists}</span>
+              </>
+            ) : null}
+          </span>
+        </span>
+      </button>
     </div>
   )
 }

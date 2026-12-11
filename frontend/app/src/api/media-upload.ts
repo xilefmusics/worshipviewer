@@ -36,6 +36,27 @@ export function songTrackDataUrl(songId: string): string {
   return apiUrl(`/api/v1/songs/${encodeURIComponent(songId)}/track/data`)
 }
 
+const SONG_TRACK_ROUTE_PREFIX = 'song-track:'
+const SONG_TRACK_ASSET_PREFIX = 'song-track-asset:'
+
+export function songTrackMediaRouteId(songId: string): string {
+  return `${SONG_TRACK_ROUTE_PREFIX}${songId}`
+}
+
+export function songIdFromTrackMediaRouteId(mediaId: string): string | null {
+  if (!mediaId.startsWith(SONG_TRACK_ROUTE_PREFIX)) return null
+  const songId = mediaId.slice(SONG_TRACK_ROUTE_PREFIX.length)
+  return songId || null
+}
+
+export function songTrackAssetId(trackId: string): string {
+  return `${SONG_TRACK_ASSET_PREFIX}${trackId}`
+}
+
+export function isSongTrackAssetId(assetId: string): boolean {
+  return assetId.startsWith(SONG_TRACK_ASSET_PREFIX)
+}
+
 function xhrRequest(
   method: string,
   path: string,

@@ -8,6 +8,7 @@ All notable changes to Worship Viewer are documented here. The format follows [K
 - Add desktop presentation controls for external displays and shareable windows, including OS-managed wireless extended displays.
 - Use rounded corners for the native desktop app icon.
 - Add browser-approved 12-hour Worship Viewer CLI sessions with local credential caching and logout revocation.
+- Include songs with attached audio tracks in the media list and open them as standalone AV audio items.
 
 ### Added
 

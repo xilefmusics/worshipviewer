@@ -1593,6 +1593,7 @@
       "image": "Bild",
       "video": "Video",
       "audio": "Audio",
+      "track": "Song-Track",
       "unknown": "Unbekanntes Medium"
     },
     "spotify": {
@@ -1620,6 +1621,7 @@
     "list": {
       "filtersAria": "Medienfilter",
       "backgroundOnly": "Nur Hintergründe",
+      "includeTracks": "Tracks einschließen",
       "offlineOnly": "Nur offline",
       "empty": "Noch keine Medien.",
       "noBackgrounds": "Noch keine Hintergründe.",

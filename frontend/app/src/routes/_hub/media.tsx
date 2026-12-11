@@ -17,6 +17,7 @@ function MediaRoute() {
   const search = location.search as Record<string, unknown>
   const backgroundOnly = search.is_background === 'true' || search.is_background === true
   const offlineOnly = search.offline_only === 'true' || search.offline_only === true
+  const includeTracks = search.include_tracks === 'true' || search.include_tracks === true
   const [createOpen, setCreateOpen] = useState(false)
 
   useEffect(() => {
@@ -30,15 +31,16 @@ function MediaRoute() {
       search: {
         is_background: backgroundOnly ? 'true' : undefined,
         offline_only: offlineOnly ? 'true' : undefined,
+        include_tracks: includeTracks ? 'true' : undefined,
       },
       replace: true,
     })
-  }, [backgroundOnly, isEditor, location.search, navigate, offlineOnly, search.new])
+  }, [backgroundOnly, includeTracks, isEditor, location.search, navigate, offlineOnly, search.new])
 
   if (isEditor) return <Outlet />
   return (
     <>
-      <MediaListView backgroundOnly={backgroundOnly} offlineOnly={offlineOnly} />
+      <MediaListView backgroundOnly={backgroundOnly} offlineOnly={offlineOnly} includeTracks={includeTracks} />
       <CreateMediaDialog
         key={backgroundOnly ? 'backgrounds' : 'media'}
         open={createOpen}
