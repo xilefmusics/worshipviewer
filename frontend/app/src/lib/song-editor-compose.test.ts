@@ -277,6 +277,9 @@ function mockEngine(): ChordEngine {
     customFlow() {
       return []
     },
+    songOutline() {
+      return []
+    },
     applyFlow(song: ChordSongData) {
       return song
     },

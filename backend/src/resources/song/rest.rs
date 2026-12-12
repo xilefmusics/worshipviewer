@@ -208,7 +208,7 @@ async fn get_song_track(
     request_body = PatchSongTrack,
     responses(
         (status = 200, description = "Updated song track metadata", body = SongTrack),
-        (status = 400, description = "Invalid offset_samples", body = Problem, content_type = "application/problem+json"),
+        (status = 400, description = "Invalid song track alignment offset", body = Problem, content_type = "application/problem+json"),
         (status = 401, description = "Authentication required", body = Problem, content_type = "application/problem+json"),
         (status = 404, description = "Song or track not found or not editable", body = Problem, content_type = "application/problem+json")
     ),
@@ -222,15 +222,15 @@ async fn patch_song_track(
     id: Path<String>,
     payload: Json<PatchSongTrack>,
 ) -> Result<HttpResponse, AppError> {
-    let offset_samples = payload.into_inner().offset_samples;
-    if offset_samples > i64::MAX as u64 {
-        return Err(AppError::invalid_request(
-            "offset_samples exceeds the supported range",
-        ));
-    }
+    let payload = payload.into_inner();
     Ok(HttpResponse::Ok().json(
-        svc.patch_song_track_offset_for_user(&ctx, &id, offset_samples)
-            .await?,
+        svc.patch_song_track_offset_for_user(
+            &ctx,
+            &id,
+            payload.offset_samples,
+            payload.first_section_offset_beats,
+        )
+        .await?,
     ))
 }
 

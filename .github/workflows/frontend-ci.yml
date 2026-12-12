@@ -47,6 +47,17 @@ jobs:
       - name: Install wasm-pack
         run: curl -fsSL https://rustwasm.github.io/wasm-pack/installer/init.sh | VERSION=0.15.0 sh
 
+      - name: Install Emscripten
+        env:
+          EMSDK_VERSION: '7.0.4'
+        run: |
+          sdk_dir="$RUNNER_TEMP/emsdk"
+          git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git "$sdk_dir"
+          "$sdk_dir/emsdk" install "$EMSDK_VERSION"
+          "$sdk_dir/emsdk" activate "$EMSDK_VERSION"
+          printf '%s\n' "$sdk_dir/upstream/emscripten" >> "$GITHUB_PATH"
+          printf 'EM_CONFIG=%s\n' "$sdk_dir/.emscripten" >> "$GITHUB_ENV"
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 

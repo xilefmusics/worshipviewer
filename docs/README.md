@@ -24,6 +24,7 @@ Central map of Worship Viewer engineering docs. User-facing product copy lives i
 | [business-logic-constraints/](business-logic-constraints/) | BLC-* rules per resource |
 | [business-logic-constraints/room.md](business-logic-constraints/room.md) | Room roles, credentials, lifecycle, and realtime protocol |
 | [business-logic-constraints/media.md](business-logic-constraints/media.md) | Media lifecycle, URL normalization, ownership, and ACL rules |
+| [business-logic-constraints/audio-samples.md](business-logic-constraints/audio-samples.md) | Authenticated click, cue, and pad sample downloads |
 | [business-logic-constraints/impersonation.md](business-logic-constraints/impersonation.md) | Audited admin impersonation identity, cookie, ACL, and revocation rules |
 | [api-breaking-2-0.md](api-breaking-2-0.md) | API 2.0 migration notes (referenced from OpenAPI) |
 

@@ -14,7 +14,7 @@ import { Input } from '@/components/ui/input'
 import { songDetailQueryKey } from '@/lib/setlist-detail-key'
 
 function parseOffset(value: string): number | null {
-  if (!/^\d+$/.test(value)) return null
+  if (!/^-?\d+$/.test(value)) return null
   const parsed = Number(value)
   return Number.isSafeInteger(parsed) ? parsed : null
 }
@@ -51,6 +51,9 @@ function SongTrackEditorForm({
   const queryClient = useQueryClient()
   const inputRef = useRef<HTMLInputElement>(null)
   const [offsetSamples, setOffsetSamples] = useState(String(track?.offset_samples ?? 0))
+  const [firstSectionOffsetBeats, setFirstSectionOffsetBeats] = useState(
+    String(track?.first_section_offset_beats ?? 0),
+  )
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -69,7 +72,8 @@ function SongTrackEditorForm({
     if (!file) return
     setError(null)
     const offset = parseOffset(offsetSamples)
-    if (offset == null) {
+    const sectionOffset = parseOffset(firstSectionOffsetBeats)
+    if (offset == null || sectionOffset == null) {
       setError(t('songs.editor.trackOffsetInvalid'))
       return
     }
@@ -80,6 +84,7 @@ function SongTrackEditorForm({
         songId,
         file,
         offsetSamples: offset,
+        ...(sectionOffset === 0 ? {} : { firstSectionOffsetBeats: sectionOffset }),
         onProgress: setProgress,
       })
       updateSongTrack(next)
@@ -93,18 +98,25 @@ function SongTrackEditorForm({
     }
   }
 
-  async function saveOffset() {
+  async function saveOffsets() {
     if (!track || busy) return
     const offset = parseOffset(offsetSamples)
-    if (offset == null) {
+    const sectionOffset = parseOffset(firstSectionOffsetBeats)
+    if (offset == null || sectionOffset == null) {
       setError(t('songs.editor.trackOffsetInvalid'))
       return
     }
-    if (offset === track.offset_samples) return
+    if (
+      offset === track.offset_samples &&
+      sectionOffset === track.first_section_offset_beats
+    ) return
     setError(null)
     setBusy(true)
     try {
-      updateSongTrack(await patchSongTrack(queryClient, songId, offset))
+      const updated = sectionOffset === track.first_section_offset_beats
+        ? await patchSongTrack(queryClient, songId, offset)
+        : await patchSongTrack(queryClient, songId, offset, sectionOffset)
+      updateSongTrack(updated)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
@@ -143,18 +155,34 @@ function SongTrackEditorForm({
       <label className="grid gap-1 text-sm">
         <span>{t('songs.editor.trackOffsetLabel')}</span>
         <Input
-          inputMode="numeric"
+          inputMode="decimal"
           type="number"
-          min={0}
           step={1}
           value={offsetSamples}
           disabled={disabled || busy}
           aria-invalid={error === t('songs.editor.trackOffsetInvalid')}
           onChange={(event) => setOffsetSamples(event.target.value)}
-          onBlur={() => void saveOffset()}
+          onBlur={() => void saveOffsets()}
         />
         <span className="text-xs text-[var(--color-muted-foreground)]">
           {t('songs.editor.trackOffsetHelp')}
+        </span>
+      </label>
+
+      <label className="grid gap-1 text-sm">
+        <span>{t('songs.editor.trackFirstSectionOffsetLabel')}</span>
+        <Input
+          inputMode="decimal"
+          type="number"
+          step={1}
+          value={firstSectionOffsetBeats}
+          disabled={disabled || busy}
+          aria-invalid={error === t('songs.editor.trackOffsetInvalid')}
+          onChange={(event) => setFirstSectionOffsetBeats(event.target.value)}
+          onBlur={() => void saveOffsets()}
+        />
+        <span className="text-xs text-[var(--color-muted-foreground)]">
+          {t('songs.editor.trackFirstSectionOffsetHelp')}
         </span>
       </label>
 

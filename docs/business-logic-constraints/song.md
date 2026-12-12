@@ -34,11 +34,12 @@
 
 ## Audio tracks
 
-- **BLC-SONG-023:** A song MAY have zero or one attached audio track. The current supported format is MP3; metadata includes an unsigned `offset_samples` count and source `sample_rate_hz` to interpret it as decoded sample frames before the first beat.
+- **BLC-SONG-023:** A song MAY have zero or one attached audio track. The current supported format is MP3; metadata includes a signed `offset_samples` value and source `sample_rate_hz` to interpret it as decoded sample frames from the file start to the first beat, plus a signed whole-beat `first_section_offset_beats`. Negative `offset_samples` mean the first beat precedes the audio file. The first-section beat offset is added to the sampler's track offset so the first song section can be shifted relative to the first beat.
 - **BLC-SONG-024:** Track upload and replacement use the chunked upload-session API with target `song_track`; upload requires the same library edit access as song updates. The API validates MP3 frame data and atomically replaces the song's track metadata.
 - **BLC-SONG-025:** `GET /songs/{id}/track` requires song read access. `PATCH` and `DELETE` require library edit access; deleting an existing song without a track leaves it unchanged and returns **204**.
 - **BLC-SONG-026:** `GET` and `HEAD /songs/{id}/track/data` require song read access and support byte ranges and conditional requests for MP3 streaming. Track data is removed when its track or song is deleted or replaced.
-- **BLC-SONG-027:** `offset_samples` is alignment metadata. Playback starts at the beginning of the file, preserving any lead-in; player controls are local to the current participant and are not synchronized through shared-room messages.
+- **BLC-SONG-027:** `offset_samples` is alignment metadata. With a guide count-in, the configured first-section downbeat follows the count-in bar. A positive combined offset places the first file sample that many source frames before the downbeat. A negative combined offset places it that many source frames after the downbeat. Playback preserves pickups, including those longer than one bar. Player controls are local to the current participant and shared-room messages do not synchronize them.
+- **BLC-SONG-028:** When `PATCH /songs/{id}/track` includes `first_section_offset_beats`, the value updates with `offset_samples`; when omitted, the current section offset remains unchanged. Uploads may set the value on the `song_track` target and default it to zero when omitted.
 
 ## Cascading deletes and collection/setlist references
 

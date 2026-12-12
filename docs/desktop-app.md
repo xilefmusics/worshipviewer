@@ -27,7 +27,7 @@ pnpm -C frontend install
 pnpm --filter app tauri:dev
 ```
 
-The Tauri window loads Vite on `127.0.0.1:5173`, and its API proxy uses the configured local backend. To sign in automatically with the local backend's `admin` test session, start the backend with `INITIAL_ADMIN_USER_TEST_SESSION=true` and run:
+The Tauri window loads Vite on `127.0.0.1:5173`, and its API proxy uses the configured local backend. The `tauri:dev` script adds a development-only Tauri capability for that exact loopback origin; release builds do not include it. To sign in automatically with the local backend's `admin` test session, start the backend with `INITIAL_ADMIN_USER_TEST_SESSION=true` and run:
 
 ```bash
 WORSHIPVIEWER_LOCAL_ADMIN=1 \
@@ -59,6 +59,12 @@ The desktop shell and hosted web app update independently; install a current des
 The AV settings include an audio interface selector and a stereo output pair for uploaded audio and video. The native app decodes uploaded media audio and sends it to that pair; video remains rendered by the presentation window and follows the native audio clock. The system default output is selected initially, with channels 1–2. The settings apply to native desktop playback. Browser playback, livestreams, and embedded YouTube continue to use their existing web audio path. Supported uploaded media formats depend on the native decoder; common MP3, AAC/M4A, ALAC, FLAC, WAV, AIFF, Ogg/Vorbis, and Matroska audio tracks are supported. If the selected interface disappears or its output stream fails, playback pauses and the output reports an audio error. Reconnect the interface or select an available output, then start playback again.
 
 The share window is a visible application window, not a virtual display, virtual camera, or offscreen renderer. Do not minimize it during a session. Capture of an occluded window and continued video or animation rendering vary by OS and conferencing app; verify the result in the sharing preview. For reliable headless output, investigate an OBS-compatible offscreen rendering integration before introducing virtual display drivers or camera extensions.
+
+### Sampler audio
+
+The desktop app downloads click, pad, and guide files from the server on first use. Later sessions can use the local cache offline. Configure the server's `AUDIO_SAMPLES_DIR` with the sample pack before using the sampler.
+
+Use **Settings → Audio → Sampler** to choose the desktop buffer size for click, pad, guide, and track playback. The default is 1024 frames. Quit and reopen Worship Viewer to apply a change. If the outputs reject that size and the sampler can open at 128 frames, Settings shows the size in use.
 
 ### Manual verification checklist
 

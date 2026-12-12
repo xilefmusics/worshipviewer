@@ -25,4 +25,5 @@ export function writeAvAudioRoute(route: AvAudioRoute): void {
   const storage = getLocalStorage()
   safeSetItem(DEVICE_KEY, route.deviceId ?? '', storage)
   safeSetItem(CHANNEL_KEY, String(route.channelStart), storage)
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('avAudioRouteChanged'))
 }

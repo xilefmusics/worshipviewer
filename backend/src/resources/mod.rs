@@ -6,6 +6,8 @@ pub(crate) mod surreal_json;
 pub mod blob;
 pub use blob::{Blob, CreateBlob, UpdateBlob};
 
+pub mod audio_samples;
+
 pub mod collection;
 pub use collection::{Collection, CreateCollection, UpdateCollection};
 

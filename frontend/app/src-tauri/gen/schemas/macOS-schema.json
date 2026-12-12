@@ -345,6 +345,426 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "Allows bundled desktop code to use registered app commands.\n#### This permission set includes:\n\n- `allow-start-native-google-login`\n- `allow-audio-output-devices`\n- `allow-audio-sample-buffer-settings`\n- `allow-audio-sample-set-buffer-frames`\n- `allow-audio-sample-prepare`\n- `allow-audio-sample-set-song`\n- `allow-audio-sample-set-output-routes`\n- `allow-audio-sample-set-mix`\n- `allow-audio-sample-set-pad`\n- `allow-audio-sample-set-pad-brightness`\n- `allow-audio-sample-set-click-mode`\n- `allow-audio-sample-load-song-track`\n- `allow-audio-sample-toggle`\n- `allow-audio-sample-stop-track`\n- `allow-audio-sample-play-track-with-key-and-bpm`\n- `allow-audio-sample-jump-to-section`\n- `allow-audio-sample-state`\n- `allow-audio-play-uploaded-media`\n- `allow-audio-play-timer-media`\n- `allow-audio-control`\n- `allow-audio-stop`\n- `allow-audio-stop-timer`\n- `allow-audio-playback-state`\n- `allow-cache-offline-media-asset`\n- `allow-offline-media-asset-path`\n- `allow-remove-offline-media-asset`\n- `allow-clear-offline-media-cache`\n- `allow-open-offline-media-folder`\n- `allow-presentation-displays`\n- `allow-presentation-start`\n- `allow-presentation-ready`\n- `allow-presentation-stop`\n- `allow-presentation-outputs`",
+          "type": "string",
+          "const": "all-app-commands",
+          "markdownDescription": "Allows bundled desktop code to use registered app commands.\n#### This permission set includes:\n\n- `allow-start-native-google-login`\n- `allow-audio-output-devices`\n- `allow-audio-sample-buffer-settings`\n- `allow-audio-sample-set-buffer-frames`\n- `allow-audio-sample-prepare`\n- `allow-audio-sample-set-song`\n- `allow-audio-sample-set-output-routes`\n- `allow-audio-sample-set-mix`\n- `allow-audio-sample-set-pad`\n- `allow-audio-sample-set-pad-brightness`\n- `allow-audio-sample-set-click-mode`\n- `allow-audio-sample-load-song-track`\n- `allow-audio-sample-toggle`\n- `allow-audio-sample-stop-track`\n- `allow-audio-sample-play-track-with-key-and-bpm`\n- `allow-audio-sample-jump-to-section`\n- `allow-audio-sample-state`\n- `allow-audio-play-uploaded-media`\n- `allow-audio-play-timer-media`\n- `allow-audio-control`\n- `allow-audio-stop`\n- `allow-audio-stop-timer`\n- `allow-audio-playback-state`\n- `allow-cache-offline-media-asset`\n- `allow-offline-media-asset-path`\n- `allow-remove-offline-media-asset`\n- `allow-clear-offline-media-cache`\n- `allow-open-offline-media-folder`\n- `allow-presentation-displays`\n- `allow-presentation-start`\n- `allow-presentation-ready`\n- `allow-presentation-stop`\n- `allow-presentation-outputs`"
+        },
+        {
+          "description": "Allows the remote app to control the native song sampler.\n#### This permission set includes:\n\n- `allow-audio-output-devices`\n- `allow-audio-sample-buffer-settings`\n- `allow-audio-sample-set-buffer-frames`\n- `allow-audio-sample-prepare`\n- `allow-audio-sample-set-song`\n- `allow-audio-sample-set-output-routes`\n- `allow-audio-sample-set-mix`\n- `allow-audio-sample-set-pad`\n- `allow-audio-sample-set-pad-brightness`\n- `allow-audio-sample-set-click-mode`\n- `allow-audio-sample-load-song-track`\n- `allow-audio-sample-toggle`\n- `allow-audio-sample-stop-track`\n- `allow-audio-sample-play-track-with-key-and-bpm`\n- `allow-audio-sample-jump-to-section`\n- `allow-audio-sample-state`",
+          "type": "string",
+          "const": "native-audio-sampler",
+          "markdownDescription": "Allows the remote app to control the native song sampler.\n#### This permission set includes:\n\n- `allow-audio-output-devices`\n- `allow-audio-sample-buffer-settings`\n- `allow-audio-sample-set-buffer-frames`\n- `allow-audio-sample-prepare`\n- `allow-audio-sample-set-song`\n- `allow-audio-sample-set-output-routes`\n- `allow-audio-sample-set-mix`\n- `allow-audio-sample-set-pad`\n- `allow-audio-sample-set-pad-brightness`\n- `allow-audio-sample-set-click-mode`\n- `allow-audio-sample-load-song-track`\n- `allow-audio-sample-toggle`\n- `allow-audio-sample-stop-track`\n- `allow-audio-sample-play-track-with-key-and-bpm`\n- `allow-audio-sample-jump-to-section`\n- `allow-audio-sample-state`"
+        },
+        {
+          "description": "Allows the remote app to start native sign-in.\n#### This permission set includes:\n\n- `allow-start-native-google-login`",
+          "type": "string",
+          "const": "native-auth-bridge",
+          "markdownDescription": "Allows the remote app to start native sign-in.\n#### This permission set includes:\n\n- `allow-start-native-google-login`"
+        },
+        {
+          "description": "Allows presentation windows to report that they are ready.\n#### This permission set includes:\n\n- `allow-presentation-ready`",
+          "type": "string",
+          "const": "presentation-ready",
+          "markdownDescription": "Allows presentation windows to report that they are ready.\n#### This permission set includes:\n\n- `allow-presentation-ready`"
+        },
+        {
+          "description": "Enables the audio_control command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-control",
+          "markdownDescription": "Enables the audio_control command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the audio_output_devices command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-output-devices",
+          "markdownDescription": "Enables the audio_output_devices command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the audio_play_timer_media command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-play-timer-media",
+          "markdownDescription": "Enables the audio_play_timer_media command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the audio_play_uploaded_media command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-play-uploaded-media",
+          "markdownDescription": "Enables the audio_play_uploaded_media command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the audio_playback_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-playback-state",
+          "markdownDescription": "Enables the audio_playback_state command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the audio_sample_buffer_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-sample-buffer-settings",
+          "markdownDescription": "Enables the audio_sample_buffer_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the audio_sample_jump_to_section command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-sample-jump-to-section",
+          "markdownDescription": "Enables the audio_sample_jump_to_section command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the audio_sample_load_song_track command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-sample-load-song-track",
+          "markdownDescription": "Enables the audio_sample_load_song_track command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the audio_sample_play_track_with_key_and_bpm command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-sample-play-track-with-key-and-bpm",
+          "markdownDescription": "Enables the audio_sample_play_track_with_key_and_bpm command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the audio_sample_prepare command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-sample-prepare",
+          "markdownDescription": "Enables the audio_sample_prepare command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the audio_sample_set_buffer_frames command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-sample-set-buffer-frames",
+          "markdownDescription": "Enables the audio_sample_set_buffer_frames command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the audio_sample_set_click_mode command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-sample-set-click-mode",
+          "markdownDescription": "Enables the audio_sample_set_click_mode command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the audio_sample_set_mix command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-sample-set-mix",
+          "markdownDescription": "Enables the audio_sample_set_mix command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the audio_sample_set_output_routes command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-sample-set-output-routes",
+          "markdownDescription": "Enables the audio_sample_set_output_routes command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the audio_sample_set_pad command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-sample-set-pad",
+          "markdownDescription": "Enables the audio_sample_set_pad command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the audio_sample_set_pad_brightness command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-sample-set-pad-brightness",
+          "markdownDescription": "Enables the audio_sample_set_pad_brightness command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the audio_sample_set_song command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-sample-set-song",
+          "markdownDescription": "Enables the audio_sample_set_song command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the audio_sample_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-sample-state",
+          "markdownDescription": "Enables the audio_sample_state command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the audio_sample_stop_track command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-sample-stop-track",
+          "markdownDescription": "Enables the audio_sample_stop_track command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the audio_sample_toggle command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-sample-toggle",
+          "markdownDescription": "Enables the audio_sample_toggle command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the audio_stop command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-stop",
+          "markdownDescription": "Enables the audio_stop command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the audio_stop_timer command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-stop-timer",
+          "markdownDescription": "Enables the audio_stop_timer command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the cache_offline_media_asset command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-cache-offline-media-asset",
+          "markdownDescription": "Enables the cache_offline_media_asset command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the clear_offline_media_cache command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-clear-offline-media-cache",
+          "markdownDescription": "Enables the clear_offline_media_cache command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the offline_media_asset_path command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-offline-media-asset-path",
+          "markdownDescription": "Enables the offline_media_asset_path command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the open_offline_media_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-open-offline-media-folder",
+          "markdownDescription": "Enables the open_offline_media_folder command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the presentation_displays command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-presentation-displays",
+          "markdownDescription": "Enables the presentation_displays command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the presentation_outputs command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-presentation-outputs",
+          "markdownDescription": "Enables the presentation_outputs command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the presentation_ready command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-presentation-ready",
+          "markdownDescription": "Enables the presentation_ready command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the presentation_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-presentation-start",
+          "markdownDescription": "Enables the presentation_start command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the presentation_stop command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-presentation-stop",
+          "markdownDescription": "Enables the presentation_stop command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the remove_offline_media_asset command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-remove-offline-media-asset",
+          "markdownDescription": "Enables the remove_offline_media_asset command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the start_native_google_login command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-start-native-google-login",
+          "markdownDescription": "Enables the start_native_google_login command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_control command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-control",
+          "markdownDescription": "Denies the audio_control command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_output_devices command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-output-devices",
+          "markdownDescription": "Denies the audio_output_devices command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_play_timer_media command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-play-timer-media",
+          "markdownDescription": "Denies the audio_play_timer_media command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_play_uploaded_media command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-play-uploaded-media",
+          "markdownDescription": "Denies the audio_play_uploaded_media command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_playback_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-playback-state",
+          "markdownDescription": "Denies the audio_playback_state command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_sample_buffer_settings command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-sample-buffer-settings",
+          "markdownDescription": "Denies the audio_sample_buffer_settings command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_sample_jump_to_section command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-sample-jump-to-section",
+          "markdownDescription": "Denies the audio_sample_jump_to_section command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_sample_load_song_track command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-sample-load-song-track",
+          "markdownDescription": "Denies the audio_sample_load_song_track command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_sample_play_track_with_key_and_bpm command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-sample-play-track-with-key-and-bpm",
+          "markdownDescription": "Denies the audio_sample_play_track_with_key_and_bpm command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_sample_prepare command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-sample-prepare",
+          "markdownDescription": "Denies the audio_sample_prepare command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_sample_set_buffer_frames command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-sample-set-buffer-frames",
+          "markdownDescription": "Denies the audio_sample_set_buffer_frames command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_sample_set_click_mode command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-sample-set-click-mode",
+          "markdownDescription": "Denies the audio_sample_set_click_mode command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_sample_set_mix command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-sample-set-mix",
+          "markdownDescription": "Denies the audio_sample_set_mix command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_sample_set_output_routes command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-sample-set-output-routes",
+          "markdownDescription": "Denies the audio_sample_set_output_routes command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_sample_set_pad command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-sample-set-pad",
+          "markdownDescription": "Denies the audio_sample_set_pad command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_sample_set_pad_brightness command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-sample-set-pad-brightness",
+          "markdownDescription": "Denies the audio_sample_set_pad_brightness command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_sample_set_song command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-sample-set-song",
+          "markdownDescription": "Denies the audio_sample_set_song command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_sample_state command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-sample-state",
+          "markdownDescription": "Denies the audio_sample_state command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_sample_stop_track command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-sample-stop-track",
+          "markdownDescription": "Denies the audio_sample_stop_track command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_sample_toggle command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-sample-toggle",
+          "markdownDescription": "Denies the audio_sample_toggle command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_stop command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-stop",
+          "markdownDescription": "Denies the audio_stop command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_stop_timer command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-stop-timer",
+          "markdownDescription": "Denies the audio_stop_timer command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the cache_offline_media_asset command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-cache-offline-media-asset",
+          "markdownDescription": "Denies the cache_offline_media_asset command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the clear_offline_media_cache command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-clear-offline-media-cache",
+          "markdownDescription": "Denies the clear_offline_media_cache command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the offline_media_asset_path command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-offline-media-asset-path",
+          "markdownDescription": "Denies the offline_media_asset_path command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the open_offline_media_folder command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-open-offline-media-folder",
+          "markdownDescription": "Denies the open_offline_media_folder command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the presentation_displays command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-presentation-displays",
+          "markdownDescription": "Denies the presentation_displays command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the presentation_outputs command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-presentation-outputs",
+          "markdownDescription": "Denies the presentation_outputs command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the presentation_ready command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-presentation-ready",
+          "markdownDescription": "Denies the presentation_ready command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the presentation_start command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-presentation-start",
+          "markdownDescription": "Denies the presentation_start command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the presentation_stop command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-presentation-stop",
+          "markdownDescription": "Denies the presentation_stop command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the remove_offline_media_asset command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-remove-offline-media-asset",
+          "markdownDescription": "Denies the remove_offline_media_asset command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the start_native_google_login command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-start-native-google-login",
+          "markdownDescription": "Denies the start_native_google_login command without any pre-configured scope."
+        },
+        {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",
           "type": "string",
           "const": "core:default",

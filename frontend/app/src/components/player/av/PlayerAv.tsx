@@ -8,6 +8,8 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { AvMediaTransportPanel } from '@/components/player/av/AvMediaTransportPanel'
+import { SongTrackControls } from '@/components/player/SongTrackControls'
+import { SongSampleControls } from '@/components/player/SongSampleControls'
 import { AvTimerPanel } from '@/components/player/av/AvTimerPanel'
 import { useAvTimerAudio } from '@/components/player/av/av-timer-audio-context'
 import { AvSpotifyPanel } from '@/components/player/av/AvSpotifyPanel'
@@ -290,6 +292,7 @@ export function PlayerAv({
   id,
   player,
   initialIndex,
+  allowNetworkFetch,
   embedded = false,
   showEmbeddedToc = false,
   showEmbeddedRightPanel = false,
@@ -1984,6 +1987,22 @@ export function PlayerAv({
                 : undefined}
             />
           )}
+
+          {!selectedTimer && currentPlayerItem?.type === 'chords' ? (
+            <div className="flex flex-wrap items-center gap-2 px-3 py-1">
+              <SongTrackControls
+                songId={currentPlayerItem.song.id}
+                track={currentPlayerItem.song.track}
+                song={currentPlayerItem.song}
+                online={allowNetworkFetch}
+              >
+                <SongSampleControls
+                  song={currentPlayerItem.song}
+                  online={allowNetworkFetch}
+                />
+              </SongTrackControls>
+            </div>
+          ) : null}
 
           {/* Flow: I4, I5 */}
           <div className="player-av__slides min-h-0 flex-1 overflow-hidden">

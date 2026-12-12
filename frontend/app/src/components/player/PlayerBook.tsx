@@ -14,11 +14,13 @@ import { PlayerSnapViewport, type PlayerSnapHandle } from '@/components/player/P
 import { PlayerBookSpread } from '@/components/player/PlayerBookSpread'
 import { PlayerLikeHeartBurst } from '@/components/player/PlayerLikeHeartBurst'
 import { SongTrackControls } from '@/components/player/SongTrackControls'
+import { SongSampleControls } from '@/components/player/SongSampleControls'
 import { PlayerTocSidebar } from '@/components/player/PlayerTocSidebar'
 import { ChevronLeftIcon } from '@/components/icons/lucide-animated/chevron-left-icon'
 import { PlayerEditMenu } from '@/components/player/PlayerEditMenu'
 import { SettingsIcon } from '@/components/icons/lucide-animated/settings-icon'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { PopoverContent, PopoverRoot, PopoverTrigger } from '@/components/ui/popover'
 import { useChordFormatPreference } from '@/hooks/useChordFormatPreference'
 import { useHideChordsPreference } from '@/hooks/useHideChordsPreference'
@@ -91,11 +93,13 @@ import {
   clearCapoForItem,
   clearPlayerKeyForItem,
   clearLanguageForItem,
+  clearTempoForItem,
   setPlayerNavPosition,
   setPlayerKeyForItem,
   setTransposeOffsetForItem,
   setCapoForItem,
   setLanguageForItem,
+  setTempoForItem,
   writePlayerViewState,
   type PlayerViewState,
 } from '@/lib/player/player-view-state'
@@ -117,6 +121,7 @@ import {
 } from '@/lib/room-slide-index'
 import { buildSettingsSearch, type RoomSettingsReturnContext } from '@/lib/settings-route'
 import { writeChordSongFontScale } from '@/lib/player/chord-song-font-scale-preference'
+import { normalizedTempoBpm } from '@/lib/song-display-meta'
 import { MUSICAL_KEYS } from '@/lib/setlist-editor-constants'
 import { languageIndexForSongLink, normalizeCapoShapeKey, resolveSongDataKey } from '@/lib/setlist-song-links'
 import { cn } from '@/lib/utils'
@@ -447,6 +452,8 @@ export function PlayerBook({
   const chromeTransition = reduceMotion ? { duration: 0 } : { duration: 0.22, ease: PLAYER_CHROME_EASE }
   const [keyPopoverOpen, setKeyPopoverOpen] = useState(false)
   const [languagePopoverOpen, setLanguagePopoverOpen] = useState(false)
+  const [tempoPopoverOpen, setTempoPopoverOpen] = useState(false)
+  const [tempoDraft, setTempoDraft] = useState('')
   const [chromeVisible, setChromeVisible] = useState(() => !isPhoneViewport && tocSidebar != null)
   const [songTrackControlSlot, setSongTrackControlSlot] = useState<HTMLDivElement | null>(null)
 
@@ -789,6 +796,13 @@ export function PlayerBook({
     soundingKey != null &&
     MUSICAL_KEYS.includes(soundingKey as (typeof MUSICAL_KEYS)[number])
   const showTransposeControls = playerInstrument === 'keyboard' && currentItem?.type === 'chords'
+  const songTempo = currentItem?.type === 'chords'
+    ? normalizedTempoBpm(currentItem.song.data.tempo)
+    : null
+  const currentTempo = Math.max(
+    20,
+    Math.min(400, viewState.tempoByItem?.[nav.index] ?? songTempo ?? 120),
+  )
   const { selectedKey, transposeOffset } = currentKeySelection
   const transposeOptions = TRANSPOSE_OFFSETS.map((offset) => ({
     offset,
@@ -817,6 +831,14 @@ export function PlayerBook({
     currentLanguageOptions[currentLanguageIndex ?? 0]?.label ??
     `L${(currentLanguageIndex ?? 0) + 1}`
   const showLanguageSelector = currentItem?.type === 'chords' && currentLanguageOptions.length > 1
+
+  function applyTempoDraft() {
+    const value = Number(tempoDraft.trim())
+    if (!tempoDraft.trim() || !Number.isFinite(value)) return
+    const bpm = Math.max(20, Math.min(400, Math.round(value)))
+    setViewState((state) => setTempoForItem(state, nav.index, bpm))
+    setTempoPopoverOpen(false)
+  }
 
   function handleTocSelect(sourceIdx: number, languageIndex: number | null) {
     if (languageIndex != null) {
@@ -890,7 +912,7 @@ export function PlayerBook({
       }
 
       const action = playerKeyboardAction(e.key, e.target, {
-        popoverOpen: keyPopoverOpen || languagePopoverOpen,
+        popoverOpen: keyPopoverOpen || languagePopoverOpen || tempoPopoverOpen,
         chromeVisible,
       })
       if (!action) return
@@ -917,9 +939,10 @@ export function PlayerBook({
       }
       if (action === 'escape') {
         e.preventDefault()
-        if (keyPopoverOpen || languagePopoverOpen) {
+        if (keyPopoverOpen || languagePopoverOpen || tempoPopoverOpen) {
           setKeyPopoverOpen(false)
           setLanguagePopoverOpen(false)
+          setTempoPopoverOpen(false)
         } else void navigate({ to: backTo })
         return
       }
@@ -928,6 +951,7 @@ export function PlayerBook({
         cancelPendingChromeOpen()
         setKeyPopoverOpen(false)
         setLanguagePopoverOpen(false)
+        setTempoPopoverOpen(false)
         setChromeVisible((visible) => !visible)
         return
       }
@@ -1034,6 +1058,7 @@ export function PlayerBook({
     navigate,
     keyPopoverOpen,
     languagePopoverOpen,
+    tempoPopoverOpen,
     chromeVisible,
     playerInstrument,
     hideChords,
@@ -1858,6 +1883,76 @@ export function PlayerBook({
                         ) : null}
                       </PopoverContent>
                     </PopoverRoot>
+                    <PopoverRoot
+                      open={tempoPopoverOpen}
+                      onOpenChange={(open) => {
+                        if (open) setTempoDraft(String(currentTempo))
+                        setTempoPopoverOpen(open)
+                      }}
+                    >
+                      <PopoverTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          className={playerHeaderIconButtonClass}
+                          aria-label={t('player.tempo.current', { bpm: currentTempo })}
+                          data-testid="player-tempo-control"
+                        >
+                          <span className={cn(playerHeaderIconClass, 'text-[10px] font-semibold leading-none')}>
+                            {currentTempo}
+                          </span>
+                        </Button>
+                      </PopoverTrigger>
+                      <PopoverContent align="end" className="w-48 p-2">
+                        <div className="grid gap-2">
+                          <p className="text-xs font-medium text-[var(--color-muted-foreground)]">
+                            {t('player.tempo.title')}
+                          </p>
+                          <label className="grid gap-1 text-xs">
+                            <span className="font-medium">{t('player.tempo.inputLabel')}</span>
+                            <Input
+                              type="number"
+                              inputMode="numeric"
+                              min={20}
+                              max={400}
+                              step={1}
+                              value={tempoDraft}
+                              onChange={(event) => setTempoDraft(event.target.value)}
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                  event.preventDefault()
+                                  applyTempoDraft()
+                                }
+                              }}
+                              data-testid="player-tempo-input"
+                            />
+                          </label>
+                          <div className="flex flex-col gap-1">
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={applyTempoDraft}
+                              data-testid="player-tempo-apply"
+                            >
+                              {t('player.tempo.apply')}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setViewState((state) => clearTempoForItem(state, nav.index))
+                                setTempoPopoverOpen(false)
+                              }}
+                              data-testid="player-tempo-reset"
+                            >
+                              {t('player.tempo.resetToSongDefault')}
+                            </Button>
+                          </div>
+                        </div>
+                      </PopoverContent>
+                    </PopoverRoot>
                   </>
                 ) : null}
                 {allowLibraryActions ? <PlayerEditMenu
@@ -1899,13 +1994,26 @@ export function PlayerBook({
     <LayoutGroup>
       <div className="relative flex h-dvh flex-col overflow-hidden bg-[var(--color-bg)] text-[var(--color-foreground)]">
         {currentItem.type === 'chords' ? (
-          <SongTrackControls
-            songId={currentItem.song.id}
-            track={currentItem.song.track}
-            online={online && allowNetworkFetch}
-            compact
-            portalTarget={songTrackControlSlot}
-          />
+          <>
+            <SongTrackControls
+              songId={currentItem.song.id}
+              track={currentItem.song.track}
+              song={currentItem.song}
+              soundingKey={currentKeyState.soundingKey}
+              tempoBpm={currentTempo}
+              online={online && allowNetworkFetch}
+              compact
+              portalTarget={songTrackControlSlot}
+            >
+              <SongSampleControls
+                song={currentItem.song}
+                soundingKey={currentKeyState.soundingKey}
+                tempoBpm={currentTempo}
+                online={online && allowNetworkFetch}
+                sectioned
+              />
+            </SongTrackControls>
+          </>
         ) : null}
         <AnimatePresence initial={false}>
           {chromeVisible && !isPhoneViewport ? header : null}

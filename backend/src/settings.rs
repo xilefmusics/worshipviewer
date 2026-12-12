@@ -90,6 +90,8 @@ pub struct Settings {
     /// Directory for promoted final media asset files. Default: `media-assets`.
     #[serde(default = "default_media_final_dir")]
     pub media_final_dir: String,
+    /// Read-only runtime directory for the sampler's click, cue, and pad files.
+    pub audio_samples_dir: String,
     /// Default max source video upload size. Default: 2 GiB.
     #[serde(default = "default_media_video_upload_max_bytes")]
     pub media_video_upload_max_bytes: usize,
@@ -179,6 +181,7 @@ impl fmt::Debug for Settings {
             .field("avatar_upload_max_bytes", &self.avatar_upload_max_bytes)
             .field("media_staging_dir", &self.media_staging_dir)
             .field("media_final_dir", &self.media_final_dir)
+            .field("audio_samples_dir", &self.audio_samples_dir)
             .field(
                 "media_video_upload_max_bytes",
                 &self.media_video_upload_max_bytes,
@@ -256,6 +259,7 @@ impl Default for Settings {
             avatar_upload_max_bytes: default_avatar_upload_max_bytes(),
             media_staging_dir: default_media_staging_dir(),
             media_final_dir: default_media_final_dir(),
+            audio_samples_dir: "audio-samples".into(),
             media_video_upload_max_bytes: default_media_video_upload_max_bytes(),
             media_audio_upload_max_bytes: default_media_audio_upload_max_bytes(),
             media_pdf_upload_max_bytes: default_media_pdf_upload_max_bytes(),

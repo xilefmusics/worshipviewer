@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "node ./scripts/with-env.mjs pnpm --filter app dev",
     "postinstall": "pnpm run build:wasm",
-    "build:wasm": "wasm-pack build crates/chordlib-wasm --target web --out-dir ../../packages/chordlib-wasm/pkg --release",
+    "build:wasm": "node ./scripts/build-wasm.mjs",
     "build": "pnpm build:wasm && pnpm --filter app build",
     "lint": "pnpm --filter app lint",
     "typecheck": "pnpm --filter app typecheck",

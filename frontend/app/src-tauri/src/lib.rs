@@ -62,16 +62,47 @@ async fn start_native_google_login(window: WebviewWindow) -> Result<(), String> 
         .map_err(|_| "could not open the system browser".to_owned())
 }
 
+fn is_debug_app_origin(current: &Url, dev_url: Option<&Url>) -> bool {
+    cfg!(debug_assertions)
+        && current.scheme() == "http"
+        && matches!(current.host_str(), Some("127.0.0.1" | "localhost"))
+        && dev_url.is_some_and(|url| current.origin() == url.origin())
+}
+
+fn is_production_app_origin(current: &Url) -> bool {
+    current.scheme() == "https" && current.host_str() == Some("app.worshipviewer.com")
+}
+
+fn is_tauri_app_origin(current: &Url) -> bool {
+    (current.scheme() == "tauri"
+        && current.host_str() == Some("localhost")
+        && current.port().is_none())
+        || (matches!(current.scheme(), "http" | "https")
+            && current.host_str() == Some("tauri.localhost")
+            && current.port().is_none())
+}
+
+fn trusted_app_origin(window: &WebviewWindow) -> Result<(), String> {
+    let current = window
+        .url()
+        .map_err(|_| "could not identify the app origin".to_owned())?;
+
+    if is_debug_app_origin(&current, window.config().build.dev_url.as_ref())
+        || is_production_app_origin(&current)
+        || is_tauri_app_origin(&current)
+    {
+        return Ok(());
+    }
+
+    Err("This app command is unavailable from this page".to_owned())
+}
+
 fn app_origin(window: &WebviewWindow) -> Result<Url, String> {
     let current = window
         .url()
         .map_err(|_| "could not identify the app origin".to_owned())?;
 
-    if cfg!(debug_assertions)
-        && current.scheme() == "http"
-        && matches!(current.host_str(), Some("127.0.0.1" | "localhost"))
-        && current.port() == Some(5173)
-    {
+    if is_debug_app_origin(&current, window.config().build.dev_url.as_ref()) {
         let mut origin = current;
         origin.set_path("/");
         origin.set_query(None);
@@ -79,11 +110,38 @@ fn app_origin(window: &WebviewWindow) -> Result<Url, String> {
         return Ok(origin);
     }
 
-    if current.scheme() == "https" && current.host_str() == Some("app.worshipviewer.com") {
+    if is_production_app_origin(&current) || is_tauri_app_origin(&current) {
         return Url::parse(APP_ORIGIN).map_err(|_| "invalid app origin".to_owned());
     }
 
     Err("Google sign-in is unavailable from this page".to_owned())
+}
+
+#[cfg(all(test, debug_assertions))]
+mod tests {
+    use super::{Url, is_debug_app_origin};
+
+    #[test]
+    fn debug_origin_matches_the_configured_loopback_host_and_port() {
+        let configured = Url::parse("http://127.0.0.1:7773").unwrap();
+        let same_origin = Url::parse("http://127.0.0.1:7773/player?type=song").unwrap();
+        assert!(is_debug_app_origin(&same_origin, Some(&configured)));
+        assert!(!is_debug_app_origin(&same_origin, None));
+
+        for other in [
+            "http://127.0.0.1:5173",
+            "http://localhost:7773",
+            "https://127.0.0.1:7773",
+        ] {
+            assert!(!is_debug_app_origin(
+                &Url::parse(other).unwrap(),
+                Some(&configured)
+            ));
+        }
+
+        let remote = Url::parse("http://example.test:7773").unwrap();
+        assert!(!is_debug_app_origin(&remote, Some(&remote)));
+    }
 }
 
 fn credential_entry() -> Result<Entry, String> {
@@ -281,12 +339,25 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .manage(presentation::Outputs::default())
-        .manage(audio::AudioManager::default())
         .invoke_handler(tauri::generate_handler![
             start_native_google_login,
             audio::audio_output_devices,
+            audio::audio_sample_buffer_settings,
+            audio::audio_sample_set_buffer_frames,
+            audio::audio_sample_prepare,
+            audio::audio_sample_set_song,
+            audio::audio_sample_set_output_routes,
+            audio::audio_sample_set_mix,
+            audio::audio_sample_set_pad,
+            audio::audio_sample_set_pad_brightness,
+            audio::audio_sample_set_click_mode,
+            audio::audio_sample_load_song_track,
+            audio::audio_sample_toggle,
+            audio::audio_sample_stop_track,
+            audio::audio_sample_play_track_with_key_and_bpm,
+            audio::audio_sample_jump_to_section,
+            audio::audio_sample_state,
             audio::audio_play_uploaded_media,
-            audio::audio_play_song_track,
             audio::audio_play_timer_media,
             audio::audio_control,
             audio::audio_stop,
@@ -306,6 +377,8 @@ pub fn run() {
 
     builder
         .setup(|app| {
+            app.manage(audio::AudioManager::new(app.handle()));
+
             #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
             app.deep_link().register_all()?;
 

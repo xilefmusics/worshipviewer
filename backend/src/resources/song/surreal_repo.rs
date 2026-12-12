@@ -322,20 +322,27 @@ impl SongRepository for SurrealSongRepo {
         &self,
         write_teams: &[RecordId],
         id: &str,
-        offset_samples: u64,
+        offset_samples: i64,
+        first_section_offset_beats: Option<i64>,
     ) -> Result<SongTrackRecord, AppError> {
         let db = self.inner();
         let (tb, sid) = resource_id("song", id)?;
-        let mut response = db
+        let query = if first_section_offset_beats.is_some() {
+            "UPDATE type::record($tb, $sid) SET track.offset_samples = $offset_samples, track.first_section_offset_beats = $first_section_offset_beats WHERE owner IN $teams AND track != NONE RETURN AFTER"
+        } else {
+            "UPDATE type::record($tb, $sid) SET track.offset_samples = $offset_samples WHERE owner IN $teams AND track != NONE RETURN AFTER"
+        };
+        let mut request = db
             .db
-            .query(
-                "UPDATE type::record($tb, $sid) SET track.offset_samples = $offset_samples WHERE owner IN $teams AND track != NONE RETURN AFTER",
-            )
+            .query(query)
             .bind(("tb", tb))
             .bind(("sid", sid))
             .bind(("offset_samples", offset_samples))
-            .bind(("teams", write_teams.to_vec()))
-            .await?;
+            .bind(("teams", write_teams.to_vec()));
+        if let Some(first_section_offset_beats) = first_section_offset_beats {
+            request = request.bind(("first_section_offset_beats", first_section_offset_beats));
+        }
+        let mut response = request.await?;
         let rows: Vec<SongRecord> = response.take(0)?;
         rows.into_iter()
             .next()

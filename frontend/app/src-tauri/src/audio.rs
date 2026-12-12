@@ -31,8 +31,17 @@ use symphonia::{
     },
     default::{get_codecs, get_probe},
 };
-use tauri::{Manager, WebviewWindow};
+use tauri::{
+    AppHandle, Manager, WebviewWindow,
+    async_runtime::{self, spawn_blocking},
+};
 use uuid::Uuid;
+
+mod sample_assets;
+pub mod sample_sampler;
+mod sampler_buffer;
+
+use sampler_buffer::{SamplerBufferPreference, SamplerBufferSettings};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,10 +52,85 @@ pub struct AudioOutputDevice {
     is_default: bool,
 }
 
-#[derive(Default)]
 pub struct AudioManager {
     media: Mutex<Option<AudioEngine>>,
     timer: Mutex<Option<AudioEngine>>,
+    sampler: Mutex<sample_sampler::SamplerManager>,
+    sampler_preparation: async_runtime::Mutex<()>,
+    sampler_buffer: Mutex<SamplerBufferPreference>,
+}
+
+impl AudioManager {
+    pub fn new(app: &AppHandle) -> Self {
+        let buffer_path = app
+            .path()
+            .app_config_dir()
+            .ok()
+            .map(|path| path.join("sampler-buffer-frames"));
+        Self {
+            media: Mutex::default(),
+            timer: Mutex::default(),
+            sampler: Mutex::default(),
+            sampler_preparation: async_runtime::Mutex::default(),
+            sampler_buffer: Mutex::new(SamplerBufferPreference::load(buffer_path)),
+        }
+    }
+
+    fn sampler_buffer_settings(
+        &self,
+        save_frames: Option<u32>,
+    ) -> Result<SamplerBufferSettings, String> {
+        let mut preference = self
+            .sampler_buffer
+            .lock()
+            .map_err(|error| error.to_string())?;
+        let active_frames = self
+            .sampler
+            .lock()
+            .map_err(|error| error.to_string())?
+            .active_buffer_frames();
+        if let Some(frames) = save_frames {
+            preference.save(frames)?;
+        }
+        Ok(preference.settings(active_frames))
+    }
+
+    async fn prepare_sampler(&self, window: &WebviewWindow) -> Result<(), String> {
+        if self
+            .sampler
+            .lock()
+            .map_err(|error| error.to_string())?
+            .is_ready()
+        {
+            return Ok(());
+        }
+
+        let _preparation = self.sampler_preparation.lock().await;
+        let routes = {
+            let sampler = self.sampler.lock().map_err(|error| error.to_string())?;
+            if sampler.is_ready() {
+                return Ok(());
+            }
+            sampler.output_routes()
+        };
+        let cache = sample_assets::ensure_sample_cache(window).await?;
+        let initial_routes = routes.clone();
+        let buffer_frames = self
+            .sampler_buffer
+            .lock()
+            .map_err(|error| error.to_string())?
+            .startup_frames();
+        let runtime = spawn_blocking(move || {
+            sample_sampler::SamplerRuntime::new(&cache, &initial_routes, buffer_frames)
+        })
+        .await
+        .map_err(|error| error.to_string())??;
+
+        self.sampler
+            .lock()
+            .map_err(|error| error.to_string())?
+            .finish_preparing(runtime, &routes)
+    }
 }
 
 struct AudioEngine {
@@ -251,22 +335,247 @@ pub struct AudioPlayRequest {
     looped: bool,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SongTrackPlayRequest {
-    song_id: String,
-    device_id: Option<String>,
-    channel_start: u16,
-    position_seconds: f64,
-    volume: f32,
-    muted: bool,
-    playing: bool,
-}
-
 #[tauri::command]
 pub fn audio_output_devices(window: WebviewWindow) -> Result<Vec<AudioOutputDevice>, String> {
     authorize(&window)?;
     output_devices()
+}
+
+#[tauri::command]
+pub fn audio_sample_buffer_settings(
+    window: WebviewWindow,
+    state: tauri::State<'_, AudioManager>,
+) -> Result<SamplerBufferSettings, String> {
+    authorize_sampler_settings(&window)?;
+    state.sampler_buffer_settings(None)
+}
+
+#[tauri::command]
+pub fn audio_sample_set_buffer_frames(
+    window: WebviewWindow,
+    state: tauri::State<'_, AudioManager>,
+    frames: u32,
+) -> Result<SamplerBufferSettings, String> {
+    authorize_sampler_settings(&window)?;
+    state.sampler_buffer_settings(Some(frames))
+}
+
+fn authorize_sampler_settings(window: &WebviewWindow) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Sampler settings are only available in the main window".into());
+    }
+    crate::trusted_app_origin(window)
+}
+
+#[tauri::command]
+pub async fn audio_sample_prepare(
+    window: WebviewWindow,
+    state: tauri::State<'_, AudioManager>,
+    routes: sample_sampler::SampleOutputRoutes,
+) -> Result<(), String> {
+    if window.label() != "main" {
+        return Err("Sample preparation is only available in the main window".into());
+    }
+    crate::trusted_app_origin(&window)?;
+    state
+        .sampler
+        .lock()
+        .map_err(|error| error.to_string())?
+        .set_initial_output_routes(routes);
+
+    state.prepare_sampler(&window).await
+}
+
+#[tauri::command]
+pub fn audio_sample_set_song(
+    window: WebviewWindow,
+    state: tauri::State<'_, AudioManager>,
+    request: sample_sampler::SongConfig,
+) -> Result<(), String> {
+    authorize(&window)?;
+    state
+        .sampler
+        .lock()
+        .map_err(|error| error.to_string())?
+        .set_song(request)
+}
+
+#[tauri::command]
+pub fn audio_sample_set_output_routes(
+    window: WebviewWindow,
+    state: tauri::State<'_, AudioManager>,
+    routes: sample_sampler::SampleOutputRoutes,
+) -> Result<(), String> {
+    authorize(&window)?;
+    state
+        .sampler
+        .lock()
+        .map_err(|error| error.to_string())?
+        .set_output_routes(routes)
+}
+
+#[tauri::command]
+pub fn audio_sample_set_mix(
+    window: WebviewWindow,
+    state: tauri::State<'_, AudioManager>,
+    mix: sample_sampler::SampleMix,
+) -> Result<(), String> {
+    authorize(&window)?;
+    state
+        .sampler
+        .lock()
+        .map_err(|error| error.to_string())?
+        .set_mix(mix)
+}
+
+#[tauri::command]
+pub fn audio_sample_set_pad(
+    window: WebviewWindow,
+    state: tauri::State<'_, AudioManager>,
+    index: usize,
+) -> Result<(), String> {
+    authorize(&window)?;
+    state
+        .sampler
+        .lock()
+        .map_err(|error| error.to_string())?
+        .set_pad(index)
+}
+
+#[tauri::command]
+pub fn audio_sample_set_pad_brightness(
+    window: WebviewWindow,
+    state: tauri::State<'_, AudioManager>,
+    brightness: f32,
+) -> Result<(), String> {
+    authorize(&window)?;
+    state
+        .sampler
+        .lock()
+        .map_err(|error| error.to_string())?
+        .set_pad_brightness(brightness)
+}
+
+#[tauri::command]
+pub fn audio_sample_set_click_mode(
+    window: WebviewWindow,
+    state: tauri::State<'_, AudioManager>,
+    mode: String,
+) -> Result<(), String> {
+    authorize(&window)?;
+    state
+        .sampler
+        .lock()
+        .map_err(|error| error.to_string())?
+        .set_click_mode(&mode)
+}
+
+#[tauri::command]
+pub async fn audio_sample_toggle(
+    window: WebviewWindow,
+    state: tauri::State<'_, AudioManager>,
+    channel: String,
+) -> Result<sample_sampler::PlaybackSnapshot, String> {
+    authorize(&window)?;
+    state.prepare_sampler(&window).await?;
+    state
+        .sampler
+        .lock()
+        .map_err(|error| error.to_string())?
+        .toggle(&channel)
+}
+
+#[tauri::command]
+pub fn audio_sample_stop_track(
+    window: WebviewWindow,
+    state: tauri::State<'_, AudioManager>,
+) -> Result<sample_sampler::PlaybackSnapshot, String> {
+    authorize(&window)?;
+    state
+        .sampler
+        .lock()
+        .map_err(|error| error.to_string())?
+        .stop_track()
+}
+
+#[tauri::command]
+pub fn audio_sample_play_track_with_key_and_bpm(
+    window: WebviewWindow,
+    state: tauri::State<'_, AudioManager>,
+    request: sample_sampler::SongTrackStartRequest,
+) -> Result<sample_sampler::PlaybackSnapshot, String> {
+    authorize(&window)?;
+    state
+        .sampler
+        .lock()
+        .map_err(|error| error.to_string())?
+        .play_track_with_key_and_bpm(request)
+}
+
+#[tauri::command]
+pub fn audio_sample_jump_to_section(
+    window: WebviewWindow,
+    state: tauri::State<'_, AudioManager>,
+    section_index: usize,
+) -> Result<(), String> {
+    authorize(&window)?;
+    state
+        .sampler
+        .lock()
+        .map_err(|error| error.to_string())?
+        .jump_to_section(section_index)
+}
+
+#[tauri::command]
+pub fn audio_sample_state(
+    window: WebviewWindow,
+    state: tauri::State<'_, AudioManager>,
+) -> Result<sample_sampler::PlaybackSnapshot, String> {
+    authorize(&window)?;
+    let mut sampler = state.sampler.lock().map_err(|error| error.to_string())?;
+    Ok(sampler.snapshot())
+}
+
+#[tauri::command]
+pub async fn audio_sample_load_song_track(
+    window: WebviewWindow,
+    state: tauri::State<'_, AudioManager>,
+    request: sample_sampler::SongTrackConfig,
+) -> Result<(), String> {
+    authorize(&window)?;
+    if request.song_id.is_empty() || request.song_id.len() > 128 {
+        return Err("Invalid song identifier".into());
+    }
+    if request.track_id.is_empty() || request.track_id.len() > 128 {
+        return Err("Invalid song track identifier".into());
+    }
+    if request.sample_rate_hz == 0 {
+        return Err("Invalid song track sample rate".into());
+    }
+
+    state.prepare_sampler(&window).await?;
+    let is_loaded = state
+        .sampler
+        .lock()
+        .map_err(|error| error.to_string())?
+        .has_song_track(&request);
+    let (request, bank) = if is_loaded {
+        (request, None)
+    } else {
+        let path = download_song_track(&window, &request.song_id).await?;
+        spawn_blocking(move || {
+            let result = request.load_bank(&path);
+            let _ = fs::remove_file(path);
+            result.map(|bank| (request, Some(bank)))
+        })
+        .await
+        .map_err(|error| error.to_string())??
+    };
+    state
+        .sampler
+        .lock()
+        .map_err(|error| error.to_string())?
+        .load_song_track(request, bank)
 }
 
 #[tauri::command]
@@ -277,60 +586,6 @@ pub async fn audio_play_uploaded_media(
 ) -> Result<(), String> {
     authorize(&window)?;
     play_uploaded_media(&window, &state.media, request).await
-}
-
-#[tauri::command]
-pub async fn audio_play_song_track(
-    window: WebviewWindow,
-    state: tauri::State<'_, AudioManager>,
-    request: SongTrackPlayRequest,
-) -> Result<(), String> {
-    authorize(&window)?;
-    if request.song_id.is_empty() || request.song_id.len() > 128 {
-        return Err("Invalid song identifier".into());
-    }
-    if !request.position_seconds.is_finite() || request.position_seconds < 0.0 {
-        return Err("Invalid playback position".into());
-    }
-    let key = format!("song-track/{}", request.song_id);
-    let (device, config, channel_start) =
-        select_output(request.device_id.as_deref(), request.channel_start)?;
-    let resolved_device_id = device.id().map_err(|e| e.to_string())?.to_string();
-    if let Some(engine) = state.media.lock().map_err(|e| e.to_string())?.as_ref()
-        && engine.media_key == key
-        && engine.device_id == resolved_device_id
-        && engine.channel_start == channel_start
-        && !engine
-            .control
-            .state
-            .lock()
-            .map_err(|e| e.to_string())?
-            .failed
-    {
-        update_control(
-            &engine.control,
-            Some(request.position_seconds),
-            request.playing,
-            request.volume,
-            request.muted,
-        )?;
-        return Ok(());
-    }
-    let media_file = download_song_track(&window, &request.song_id).await?;
-    play_audio_file(
-        &state.media,
-        key,
-        device,
-        config,
-        resolved_device_id,
-        channel_start,
-        request.position_seconds,
-        request.volume,
-        request.muted,
-        request.playing,
-        false,
-        media_file,
-    )
 }
 
 #[tauri::command]
@@ -549,16 +804,28 @@ fn authorize(window: &WebviewWindow) -> Result<(), String> {
     if !window.label().starts_with("presentation-") && window.label() != "main" {
         return Err("Audio controls are unavailable in this window".into());
     }
-    super::app_origin(window).map(|_| ())
+    Ok(())
 }
 
 fn output_devices() -> Result<Vec<AudioOutputDevice>, String> {
     let host = cpal::default_host();
-    let default_id = host
-        .default_output_device()
-        .and_then(|device| device.id().ok());
-    let devices = host.output_devices().map_err(|e| e.to_string())?;
+    let default_device = host.default_output_device();
+    let default_id = default_device.as_ref().and_then(|device| device.id().ok());
+    let default_fallback = default_device.clone();
+    let mut devices = match host.output_devices() {
+        Ok(devices) => devices.collect::<Vec<_>>(),
+        Err(error) => match default_device {
+            Some(device) => vec![device],
+            None => return Err(error.to_string()),
+        },
+    };
+    if devices.is_empty()
+        && let Some(device) = default_fallback
+    {
+        devices.push(device);
+    }
     Ok(devices
+        .into_iter()
         .filter_map(|device| {
             let id = device.id().ok()?;
             let max_channels = device
@@ -764,10 +1031,14 @@ async fn download_media(
     url.path_segments_mut()
         .map_err(|_| "Invalid media service URL".to_owned())?
         .extend(["api", "v1", "media", media_id, "assets", asset_id, "data"]);
+    let webview_host = window
+        .url()
+        .ok()
+        .and_then(|current| current.host_str().map(str::to_owned));
     let cookies = window.cookies().map_err(|e| e.to_string())?;
     let cookie_header = cookies
         .iter()
-        .filter(|cookie| cookie_applies_to_url(cookie, &url))
+        .filter(|cookie| cookie_applies_to_url_for_host(cookie, &url, webview_host.as_deref()))
         .map(|cookie| format!("{}={}", cookie.name(), cookie.value()))
         .collect::<Vec<_>>()
         .join("; ");
@@ -807,10 +1078,14 @@ async fn download_song_track(window: &WebviewWindow, song_id: &str) -> Result<Pa
     url.path_segments_mut()
         .map_err(|_| "Invalid song track URL".to_owned())?
         .extend(["api", "v1", "songs", song_id, "track", "data"]);
+    let webview_host = window
+        .url()
+        .ok()
+        .and_then(|current| current.host_str().map(str::to_owned));
     let cookies = window.cookies().map_err(|e| e.to_string())?;
     let cookie_header = cookies
         .iter()
-        .filter(|cookie| cookie_applies_to_url(cookie, &url))
+        .filter(|cookie| cookie_applies_to_url_for_host(cookie, &url, webview_host.as_deref()))
         .map(|cookie| format!("{}={}", cookie.name(), cookie.value()))
         .collect::<Vec<_>>()
         .join("; ");
@@ -842,19 +1117,31 @@ async fn download_song_track(window: &WebviewWindow, song_id: &str) -> Result<Pa
     Ok(path)
 }
 
+#[cfg(test)]
 fn cookie_applies_to_url(cookie: &cookie::Cookie<'_>, url: &url::Url) -> bool {
+    cookie_applies_to_url_for_host(cookie, url, url.host_str())
+}
+
+pub(super) fn cookie_applies_to_url_for_host(
+    cookie: &cookie::Cookie<'_>,
+    url: &url::Url,
+    webview_host: Option<&str>,
+) -> bool {
     let Some(host) = url.host_str() else {
         return false;
     };
-    let Some(raw_domain) = cookie.domain() else {
-        return false;
+    let host_matches = match cookie.domain() {
+        Some(raw_domain) => {
+            let domain = raw_domain.trim_start_matches('.');
+            host.eq_ignore_ascii_case(domain)
+                || (raw_domain.starts_with('.')
+                    && host
+                        .to_ascii_lowercase()
+                        .ends_with(&format!(".{}", domain.to_ascii_lowercase())))
+        }
+        // A host-only cookie applies to the host that served the current webview.
+        None => webview_host.is_some_and(|webview_host| host.eq_ignore_ascii_case(webview_host)),
     };
-    let domain = raw_domain.trim_start_matches('.');
-    let host_matches = host.eq_ignore_ascii_case(domain)
-        || (raw_domain.starts_with('.')
-            && host
-                .to_ascii_lowercase()
-                .ends_with(&format!(".{}", domain.to_ascii_lowercase())));
     if !host_matches {
         return false;
     }

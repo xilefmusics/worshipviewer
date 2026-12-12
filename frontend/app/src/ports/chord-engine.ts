@@ -41,6 +41,11 @@ export type SongFlowItem = {
   repeats: number
 }
 
+/** One ordered song section with its duration in notated meter beats. */
+export type SongOutlineItem = SongFlowItem & {
+  beats: number
+}
+
 /**
  * Port for ChordPro parse/format and DIN-A4 HTML preview.
  * Web implementation loads `@worshipviewer/chordlib-wasm` lazily.
@@ -68,6 +73,8 @@ export interface ChordEngine {
   flowItems(song: ChordSongData): SongFlowItem[]
   /** Default section flow including repeats (`Song::custom_flow`). */
   customFlow(song: ChordSongData): SongFlowItem[]
+  /** Ordered section outline with chord-duration totals (`Song::outline`). */
+  songOutline(song: ChordSongData): SongOutlineItem[]
   /** Reorder and repeat sections to match a custom flow (`Song::apply_flow`). */
   applyFlow(song: ChordSongData, flow: SongFlowItem[]): ChordSongData
 }

@@ -30,10 +30,14 @@ pub async fn cache_offline_media_asset(
         return Ok(path.to_string_lossy().into_owned());
     }
 
+    let webview_host = window
+        .url()
+        .ok()
+        .and_then(|current| current.host_str().map(str::to_owned));
     let cookies = window.cookies().map_err(|error| error.to_string())?;
     let cookie_header = cookies
         .iter()
-        .filter(|cookie| cookie_applies_to_url(cookie, &url))
+        .filter(|cookie| cookie_applies_to_url_for_host(cookie, &url, webview_host.as_deref()))
         .map(|cookie| format!("{}={}", cookie.name(), cookie.value()))
         .collect::<Vec<_>>()
         .join("; ");
@@ -214,7 +218,7 @@ fn authorize_window(window: &WebviewWindow) -> Result<(), String> {
     if window.label() != "main" {
         return Err("Offline media caching is unavailable in this window".into());
     }
-    super::app_origin(window).map(|_| ())
+    super::trusted_app_origin(window).map(|_| ())
 }
 
 fn cache_directory(app: &AppHandle) -> Result<PathBuf, String> {
@@ -329,19 +333,26 @@ fn remove_cached_media_asset_files(directory: &Path, stem: &str) -> Result<(), S
     Ok(())
 }
 
-fn cookie_applies_to_url(cookie: &Cookie<'_>, url: &Url) -> bool {
+fn cookie_applies_to_url_for_host(
+    cookie: &Cookie<'_>,
+    url: &Url,
+    webview_host: Option<&str>,
+) -> bool {
     let Some(host) = url.host_str() else {
         return false;
     };
-    let Some(raw_domain) = cookie.domain() else {
-        return false;
+    let host_matches = match cookie.domain() {
+        Some(raw_domain) => {
+            let domain = raw_domain.trim_start_matches('.');
+            host.eq_ignore_ascii_case(domain)
+                || (raw_domain.starts_with('.')
+                    && host
+                        .to_ascii_lowercase()
+                        .ends_with(&format!(".{}", domain.to_ascii_lowercase())))
+        }
+        // A host-only cookie applies to the host that served the current webview.
+        None => webview_host.is_some_and(|webview_host| host.eq_ignore_ascii_case(webview_host)),
     };
-    let domain = raw_domain.trim_start_matches('.');
-    let host_matches = host.eq_ignore_ascii_case(domain)
-        || (raw_domain.starts_with('.')
-            && host
-                .to_ascii_lowercase()
-                .ends_with(&format!(".{}", domain.to_ascii_lowercase())));
     if !host_matches {
         return false;
     }

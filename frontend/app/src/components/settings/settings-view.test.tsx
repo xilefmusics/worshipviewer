@@ -248,10 +248,12 @@ describe('SettingsView', () => {
     expect(screen.queryByRole('combobox', { name: 'settings.playerRoles.output.audioChannels' })).not.toBeInTheDocument()
   })
 
-  it('shows audio output routing in the Audio settings tab', async () => {
+  it('shows audio output routing and the sampler in the Audio settings tab', async () => {
+    isTauri.mockReturnValue(false)
     render(<SettingsView activeTab="audio" />)
     expect(await screen.findByRole('combobox', { name: 'settings.playerRoles.output.audioChannels' })).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: 'settings.playerRoles.output.audioDevice' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'settings.sampler.bufferSize' })).toBeDisabled()
   })
 
   it('saves the external display output choice and shows the single-display fallback', async () => {

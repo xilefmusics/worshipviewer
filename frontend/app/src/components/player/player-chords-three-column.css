@@ -127,6 +127,98 @@
   margin: 0 0 2.3077em;
 }
 
+.player-chords-three-column__section--playing,
+.player-chords-three-column__section--playing-context {
+  position: relative;
+  isolation: isolate;
+}
+
+.player-chords-three-column__section--playing::before,
+.player-chords-three-column__section--playing-context::before {
+  position: absolute;
+  z-index: -1;
+  inset: -0.55em -0.65em;
+  border-radius: 0.65em;
+  background: color-mix(in srgb, var(--player-sheet-bg) 93%, var(--player-sheet-fg) 7%);
+  content: '';
+  pointer-events: none;
+}
+
+.player-chords-three-column__iteration {
+  margin-left: 0.4em;
+  color: var(--color-muted-foreground);
+  font-size: 0.78em;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.player-chords-three-column__section-title-button {
+  margin: 0;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.player-chords-three-column__section--playing .player-chords-three-column__section-title-button {
+  color: var(--color-primary);
+}
+
+.player-chords-three-column__section-loop-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 0.4em;
+  border: 0;
+  border-radius: 0.15em;
+  padding: 0.08em;
+  color: var(--color-muted-foreground);
+  background: transparent;
+  vertical-align: 0.02em;
+  cursor: pointer;
+}
+
+.player-chords-three-column__section-loop-button svg {
+  display: block;
+  width: 0.86em;
+  height: 0.86em;
+  fill: none;
+  stroke: currentColor;
+}
+
+.player-chords-three-column__section-loop-button:hover,
+.player-chords-three-column__section-loop-button--active {
+  color: var(--color-primary);
+}
+
+.player-chords-three-column__section-loop-button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.player-chords-three-column__queued-icon {
+  display: inline-block;
+  margin-right: 0.3em;
+  color: var(--color-foreground);
+  font-size: 0.8em;
+  line-height: 1;
+  vertical-align: 0.08em;
+}
+
+.player-chords-three-column__section-title-button:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+  border-radius: 0.1em;
+}
+
+.player-chords-three-column__section-title-button:disabled {
+  cursor: not-allowed;
+}
+
 .player-chords-three-column__preview-section {
   color: var(--color-muted-foreground);
   opacity: 0.72;

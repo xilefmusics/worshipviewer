@@ -46,6 +46,7 @@ const engine = {
   fillSectionReferences: (song: ChordSongData) => song,
   flowItems: () => [],
   customFlow: () => [],
+  songOutline: () => [],
   applyFlow: (song: ChordSongData) => song,
 } as ChordEngine
 

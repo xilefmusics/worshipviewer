@@ -286,12 +286,8 @@ async fn complete_upload_session(
         UploadSessionTarget::SongTrack {
             song_id,
             offset_samples,
+            first_section_offset_beats,
         } => {
-            if offset_samples > i64::MAX as u64 {
-                return Err(AppError::invalid_request(
-                    "offset_samples exceeds the supported range",
-                ));
-            }
             song_svc
                 .require_song_track_write_access_for_user(&ctx, &song_id)
                 .await?;
@@ -317,6 +313,7 @@ async fn complete_upload_session(
                 id: asset_id.clone(),
                 format: SongTrackFormat::Mp3,
                 offset_samples,
+                first_section_offset_beats,
                 sample_rate_hz,
                 byte_length,
             };

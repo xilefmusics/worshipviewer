@@ -4,6 +4,11 @@ All notable changes to Worship Viewer are documented here. The format follows [K
 
 ## [Unreleased]
 
+- Add player click, guide, pad, and track playback controls with independent audio interface and stereo channel routing, shared channel volumes, song tempo/meter/key adaptation, and authenticated sample downloads.
+- Serve sampler assets from the runtime `AUDIO_SAMPLES_DIR` mount and cache desktop downloads for offline playback.
+- Fix desktop sampler startup for click, pad, and attached song tracks.
+- Align backing tracks to the end of the guide count-in using their sample offsets.
+- Restore full-bandwidth browser sampler playback.
 - Add native media-library actions to save uploaded media files in the app's local data folder for offline playback and remove saved copies.
 - Add desktop presentation controls for external displays and shareable windows, including OS-managed wireless extended displays.
 - Use rounded corners for the native desktop app icon.
