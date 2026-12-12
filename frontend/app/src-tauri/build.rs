@@ -1,3 +1,45 @@
 fn main() {
-    tauri_build::build()
+    println!("cargo:rerun-if-changed=permissions");
+    tauri_build::try_build(
+        tauri_build::Attributes::new().app_manifest(
+            tauri_build::AppManifest::new()
+                .commands(&[
+                    "start_native_google_login",
+                    "audio_output_devices",
+                    "audio_sample_buffer_settings",
+                    "audio_sample_set_buffer_frames",
+                    "audio_sample_prepare",
+                    "audio_sample_set_song",
+                    "audio_sample_set_output_routes",
+                    "audio_sample_set_mix",
+                    "audio_sample_set_pad",
+                    "audio_sample_set_pad_brightness",
+                    "audio_sample_set_click_mode",
+                    "audio_sample_load_song_track",
+                    "audio_sample_toggle",
+                    "audio_sample_stop_track",
+                    "audio_sample_play_track_with_key_and_bpm",
+                    "audio_sample_jump_to_section",
+                    "audio_sample_state",
+                    "audio_play_uploaded_media",
+                    "audio_play_timer_media",
+                    "audio_control",
+                    "audio_stop",
+                    "audio_stop_timer",
+                    "audio_playback_state",
+                    "cache_offline_media_asset",
+                    "offline_media_asset_path",
+                    "remove_offline_media_asset",
+                    "clear_offline_media_cache",
+                    "open_offline_media_folder",
+                    "presentation_displays",
+                    "presentation_start",
+                    "presentation_ready",
+                    "presentation_stop",
+                    "presentation_outputs",
+                ])
+                .permissions_path_pattern("./permissions/*.toml"),
+        ),
+    )
+    .expect("failed to run tauri-build")
 }

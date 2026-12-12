@@ -24,6 +24,7 @@ const track: SongTrack = {
   id: 'track-1',
   format: 'mp3',
   offset_samples: 400,
+  first_section_offset_beats: 0,
   sample_rate_hz: 44_100,
   byte_length: 417,
 }
@@ -40,11 +41,11 @@ function renderEditor(trackValue: SongTrack | null = null) {
 }
 
 describe('SongTrackEditor', () => {
-  it('uploads an MP3 with the entered first-beat sample offset', async () => {
+  it('uploads an MP3 with a negative first-beat sample offset', async () => {
     trackApi.uploadSongTrack.mockResolvedValue(track)
     const { queryClient } = renderEditor()
     const offset = screen.getByRole('spinbutton', { name: /songs\.editor\.trackOffsetLabel/ })
-    fireEvent.change(offset, { target: { value: '400' } })
+    fireEvent.change(offset, { target: { value: '-400' } })
     const file = new File(['audio'], 'track.mp3', { type: 'audio/mpeg' })
     fireEvent.change(screen.getByLabelText('songs.editor.trackChoose'), {
       target: { files: [file] },
@@ -53,20 +54,20 @@ describe('SongTrackEditor', () => {
     await waitFor(() => expect(trackApi.uploadSongTrack).toHaveBeenCalledWith({
       songId: 'song-1',
       file,
-      offsetSamples: 400,
+      offsetSamples: -400,
       onProgress: expect.any(Function),
     }))
     await waitFor(() => expect(queryClient.getQueryData<Song>(songDetailQueryKey('song-1'))?.track).toEqual(track))
   })
 
   it('saves an offset change and removes the current track', async () => {
-    trackApi.patchSongTrack.mockResolvedValue({ ...track, offset_samples: 800 })
+    trackApi.patchSongTrack.mockResolvedValue({ ...track, offset_samples: -800 })
     trackApi.deleteSongTrack.mockResolvedValue(undefined)
     renderEditor(track)
     const offset = screen.getByRole('spinbutton', { name: /songs\.editor\.trackOffsetLabel/ })
-    fireEvent.change(offset, { target: { value: '800' } })
+    fireEvent.change(offset, { target: { value: '-800' } })
     fireEvent.blur(offset)
-    await waitFor(() => expect(trackApi.patchSongTrack).toHaveBeenCalledWith(expect.anything(), 'song-1', 800))
+    await waitFor(() => expect(trackApi.patchSongTrack).toHaveBeenCalledWith(expect.anything(), 'song-1', -800))
 
     fireEvent.click(screen.getByRole('button', { name: 'songs.editor.trackRemove' }))
     await waitFor(() => expect(trackApi.deleteSongTrack).toHaveBeenCalledWith(expect.anything(), 'song-1'))

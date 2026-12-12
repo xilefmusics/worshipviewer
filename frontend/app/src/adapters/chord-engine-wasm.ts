@@ -7,6 +7,7 @@ import {
   type FormatPresentationOptions,
   type RenderA4HtmlOptions,
   type SongFlowItem,
+  type SongOutlineItem,
 } from '@/ports/chord-engine'
 
 type WasmModule = typeof import('@worshipviewer/chordlib-wasm')
@@ -153,6 +154,11 @@ export async function createWasmChordEngine(): Promise<ChordEngine> {
     customFlow(song: ChordSongData): SongFlowItem[] {
       const json = JSON.stringify(song)
       return wrapWasmError(() => JSON.parse(wasm.songCustomFlow(json)) as SongFlowItem[])
+    },
+
+    songOutline(song: ChordSongData): SongOutlineItem[] {
+      const json = JSON.stringify(song)
+      return wrapWasmError(() => JSON.parse(wasm.songOutline(json)) as SongOutlineItem[])
     },
 
     applyFlow(song: ChordSongData, flow: SongFlowItem[]) {

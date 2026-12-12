@@ -1,5 +1,6 @@
 import { AvAudioSettings } from '@/components/settings/AvAudioSettings'
 import { AvDisplaySettings } from '@/components/settings/AvDisplaySettings'
+import { SamplerSettings } from '@/components/settings/SamplerSettings'
 import { SettingsInfoTooltip } from '@/components/settings/SettingsInfoTooltip'
 import { isTauri } from '@tauri-apps/api/core'
 import { useNavigate } from '@tanstack/react-router'
@@ -1194,6 +1195,7 @@ export function SettingsView({
           className="flex flex-col gap-4"
         >
           <AvAudioSettings />
+          <SamplerSettings />
         </div>
       ) : null}
 

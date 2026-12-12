@@ -58,6 +58,7 @@ import { useWritableTeams } from '@/hooks/useWritableTeams'
 import { useEscapeKey } from '@/hooks/useEscapeKey'
 import { listenToMediaQuery } from '@/lib/browser-apis'
 import { getTeamDisplayName } from '@/lib/team-display-name'
+import { prepareNativeSampler } from '@/lib/player/native-sampler'
 import {
   buildPlayerReturnSearch,
   parsePlayerEditorReturnSearch,
@@ -980,6 +981,15 @@ export function HubShell() {
     useState<SongEditorNavigationBridge | null>(null)
   const searchAnchorRef = useRef<HTMLDivElement | null>(null)
   const searchInputRef = useRef<HTMLInputElement | null>(null)
+  const userId = user?.id
+
+  useEffect(() => {
+    if (!userId) return
+    const prepare = () => { void prepareNativeSampler().catch(() => {}) }
+    prepare()
+    window.addEventListener('online', prepare)
+    return () => window.removeEventListener('online', prepare)
+  }, [userId])
 
   useEffect(() => {
     const mq = globalThis.matchMedia?.('(pointer: fine)')

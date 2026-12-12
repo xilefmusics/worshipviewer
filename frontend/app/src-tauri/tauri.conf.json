@@ -21,7 +21,7 @@
       }
     ],
     "security": {
-      "capabilities": ["default", "presentation"],
+      "capabilities": ["default", "presentation", "local-app"],
       "assetProtocol": {
         "enable": true,
         "scope": ["$APPLOCALDATA/media-cache/**/*"]

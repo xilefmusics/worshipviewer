@@ -379,9 +379,9 @@ dependencies = [
 
 [[package]]
 name = "chordlib"
-version = "0.18.3"
+version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d45464bc319ce93e2c3fd8f95be050631c4590480bd56d07f8bf63b15ea5c24c"
+checksum = "b3549ef46c6551cd471f4e4862c28d34c6ad16c6abe1514f15394e62d72a6ea8"
 dependencies = [
  "askama",
  "base64",
@@ -560,7 +560,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 2.0.119",
+ "syn 3.0.9",
 ]
 
 [[package]]

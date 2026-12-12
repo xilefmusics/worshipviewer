@@ -97,6 +97,7 @@ function mockEngine(overrides?: Partial<ChordEngine>): ChordEngine {
       return song
     },
     ...overrides,
+    songOutline: overrides?.songOutline ?? (() => []),
   }
 }
 

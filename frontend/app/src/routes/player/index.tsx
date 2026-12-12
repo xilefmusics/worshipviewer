@@ -1,7 +1,9 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { PlayerRouteInner } from '@/components/player/PlayerRoute'
+import { prepareNativeSampler } from '@/lib/player/native-sampler'
 import { resolvePlayerMode } from '@/lib/player/player-mode'
 import { readPlayerDefaultMode } from '@/lib/player/player-mode-preference'
 import { parsePlayerRouteSearch } from '@/lib/player-route'
@@ -29,6 +31,10 @@ export const Route = createFileRoute('/player/')({
 function PlayerPageComponent() {
   const { t } = useTranslation()
   const { type, id, index, mode: searchMode } = Route.useSearch()
+  useEffect(() => {
+    if (type && id) void prepareNativeSampler().catch(() => {})
+  }, [type, id])
+
   if (!type || !id) {
     return (
       <div className="flex min-h-dvh items-center justify-center p-6 text-[var(--color-muted-foreground)]">

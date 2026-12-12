@@ -1,0 +1,70 @@
+[[set]]
+identifier = "all-app-commands"
+description = "Allows bundled desktop code to use registered app commands."
+permissions = [
+  "allow-start-native-google-login",
+  "allow-audio-output-devices",
+  "allow-audio-sample-buffer-settings",
+  "allow-audio-sample-set-buffer-frames",
+  "allow-audio-sample-prepare",
+  "allow-audio-sample-set-song",
+  "allow-audio-sample-set-output-routes",
+  "allow-audio-sample-set-mix",
+  "allow-audio-sample-set-pad",
+  "allow-audio-sample-set-pad-brightness",
+  "allow-audio-sample-set-click-mode",
+  "allow-audio-sample-load-song-track",
+  "allow-audio-sample-toggle",
+  "allow-audio-sample-stop-track",
+  "allow-audio-sample-play-track-with-key-and-bpm",
+  "allow-audio-sample-jump-to-section",
+  "allow-audio-sample-state",
+  "allow-audio-play-uploaded-media",
+  "allow-audio-play-timer-media",
+  "allow-audio-control",
+  "allow-audio-stop",
+  "allow-audio-stop-timer",
+  "allow-audio-playback-state",
+  "allow-cache-offline-media-asset",
+  "allow-offline-media-asset-path",
+  "allow-remove-offline-media-asset",
+  "allow-clear-offline-media-cache",
+  "allow-open-offline-media-folder",
+  "allow-presentation-displays",
+  "allow-presentation-start",
+  "allow-presentation-ready",
+  "allow-presentation-stop",
+  "allow-presentation-outputs",
+]
+
+[[set]]
+identifier = "native-audio-sampler"
+description = "Allows the remote app to control the native song sampler."
+permissions = [
+  "allow-audio-output-devices",
+  "allow-audio-sample-buffer-settings",
+  "allow-audio-sample-set-buffer-frames",
+  "allow-audio-sample-prepare",
+  "allow-audio-sample-set-song",
+  "allow-audio-sample-set-output-routes",
+  "allow-audio-sample-set-mix",
+  "allow-audio-sample-set-pad",
+  "allow-audio-sample-set-pad-brightness",
+  "allow-audio-sample-set-click-mode",
+  "allow-audio-sample-load-song-track",
+  "allow-audio-sample-toggle",
+  "allow-audio-sample-stop-track",
+  "allow-audio-sample-play-track-with-key-and-bpm",
+  "allow-audio-sample-jump-to-section",
+  "allow-audio-sample-state",
+]
+
+[[set]]
+identifier = "native-auth-bridge"
+description = "Allows the remote app to start native sign-in."
+permissions = ["allow-start-native-google-login"]
+
+[[set]]
+identifier = "presentation-ready"
+description = "Allows presentation windows to report that they are ready."
+permissions = ["allow-presentation-ready"]

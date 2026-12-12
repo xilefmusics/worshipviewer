@@ -13,6 +13,9 @@ use chordlib::outputs::{
 use chordlib::types::{ChordRepresentation, SimpleChord, Song, SongFlowItem};
 use wasm_bindgen::prelude::*;
 
+#[cfg(target_arch = "wasm32")]
+mod browser_sampler;
+
 fn parse_song_json(json: &str) -> Result<Song, String> {
     serde_json::from_str(json).map_err(|e| e.to_string())
 }
@@ -267,6 +270,13 @@ pub fn song_custom_flow(song_json: &str) -> Result<String, String> {
     serde_json::to_string(&song.custom_flow()).map_err(|e| e.to_string())
 }
 
+/// Ordered song outline with section durations in meter beats (`Song::outline`).
+#[wasm_bindgen(js_name = songOutline)]
+pub fn song_outline(song_json: &str) -> Result<String, String> {
+    let song = parse_song_json(song_json)?;
+    serde_json::to_string(&song.outline()).map_err(|e| e.to_string())
+}
+
 /// Reorder and repeat sections to match a custom flow (`Song::apply_flow`).
 #[wasm_bindgen(js_name = applySongFlow)]
 pub fn apply_song_flow(song_json: &str, flow_json: &str) -> Result<String, String> {
@@ -279,6 +289,7 @@ pub fn apply_song_flow(song_json: &str, flow_json: &str) -> Result<String, Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chordlib::types::SongOutlineItem;
 
     #[test]
     fn parse_and_round_trip() {
@@ -366,6 +377,20 @@ mod tests {
         assert_eq!(flow[0].title, "Verse");
         assert_eq!(flow[1].title, "Chorus");
         assert_eq!(flow[2].title, "Verse");
+    }
+
+    #[test]
+    fn song_outline_exports_section_beats() {
+        let source = "{title: Test}\n{key: C}\n{time: 4/4}\n{section: Verse}\n[C:2][G:2]\n{section: Chorus}\n[F:4]";
+        let json = parse_chord_pro(source).expect("parse");
+        let outline: Vec<SongOutlineItem> =
+            serde_json::from_str(&song_outline(&json).expect("outline")).expect("json");
+
+        assert_eq!(outline.len(), 2);
+        assert_eq!(outline[0].title, "Verse");
+        assert_eq!(outline[0].beats, 4.0);
+        assert_eq!(outline[1].title, "Chorus");
+        assert_eq!(outline[1].beats, 4.0);
     }
 
     #[test]

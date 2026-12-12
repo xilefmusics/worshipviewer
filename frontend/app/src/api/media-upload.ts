@@ -236,13 +236,17 @@ export async function uploadSongTrack(args: {
   songId: string
   file: File
   offsetSamples: number
+  firstSectionOffsetBeats?: number
   onProgress?: (ratio: number) => void
   signal?: AbortSignal
 }): Promise<SongTrack> {
   if (!args.file.name.toLowerCase().endsWith('.mp3')) {
     throw new Error('track_must_be_mp3')
   }
-  if (!Number.isSafeInteger(args.offsetSamples) || args.offsetSamples < 0) {
+  if (
+    !Number.isSafeInteger(args.offsetSamples) ||
+    (args.firstSectionOffsetBeats != null && !Number.isSafeInteger(args.firstSectionOffsetBeats))
+  ) {
     throw new Error('invalid_track_offset')
   }
   return uploadSession<SongTrack>({
@@ -250,6 +254,9 @@ export async function uploadSongTrack(args: {
       type: 'song_track',
       song_id: args.songId,
       offset_samples: args.offsetSamples,
+      ...(args.firstSectionOffsetBeats == null
+        ? {}
+        : { first_section_offset_beats: args.firstSectionOffsetBeats }),
     },
     sources: [{ file: args.file, contentType: args.file.type || 'application/octet-stream' }],
     onProgress: args.onProgress,

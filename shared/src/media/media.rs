@@ -177,7 +177,10 @@ pub enum UploadSessionTarget {
     SongTrack {
         song_id: String,
         #[serde(default)]
-        offset_samples: u64,
+        offset_samples: i64,
+        /// Signed whole-beat offset added to the sampler's first-beat alignment.
+        #[serde(default)]
+        first_section_offset_beats: i64,
     },
 }
 

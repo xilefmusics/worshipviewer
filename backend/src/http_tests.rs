@@ -267,6 +267,118 @@ macro_rules! call_status {
     }};
 }
 
+mod audio_samples_http {
+    use actix_web::{http::StatusCode, test, web::Data};
+
+    use crate::http_tests::{build_app, create_session_token};
+    use crate::resources::audio_samples::AudioSamples;
+    use crate::test_helpers::{create_user, test_db};
+
+    #[tokio::test]
+    async fn authenticated_audio_sample_endpoint_serves_cue_bank_wav_and_mp3_samples() {
+        let db = test_db().await.expect("test database");
+        let user = create_user(&db, "audio-samples@test.local")
+            .await
+            .expect("test user");
+        let token = create_session_token(&db, user)
+            .await
+            .expect("session token");
+        let directory = tempfile::tempdir().expect("sample mount");
+        let app = test::init_service(
+            build_app(db).app_data(Data::new(AudioSamples::new(directory.path()))),
+        )
+        .await;
+
+        for (path, bytes) in [
+            ("cue/cues.cuebank", b"CUEB runtime cue".as_slice()),
+            ("click/click_hard.wav", b"RIFF runtime click"),
+            ("pad/tonic_01_warm.wav", b"RIFF runtime pad"),
+            ("pad/tonic_01_warm.mp3", b"ID3 runtime pad"),
+        ] {
+            let path = directory.path().join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, bytes).unwrap();
+        }
+
+        let cue_bank_response = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri("/api/v1/audio-samples/cue-bank")
+                .insert_header(("Authorization", format!("Bearer {token}")))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(cue_bank_response.status(), StatusCode::OK);
+        assert_eq!(
+            cue_bank_response.headers().get("content-type").unwrap(),
+            "application/octet-stream"
+        );
+        assert_eq!(
+            test::read_body(cue_bank_response).await,
+            &b"CUEB runtime cue"[..]
+        );
+
+        for (category, id) in [("click", "hard"), ("pad", "warm")] {
+            let request = test::TestRequest::get()
+                .uri(&format!("/api/v1/audio-samples/{category}/{id}"))
+                .insert_header(("Authorization", format!("Bearer {token}")))
+                .to_request();
+            let response = test::call_service(&app, request).await;
+            assert_eq!(response.status(), StatusCode::OK, "{category}/{id}");
+            assert_eq!(
+                response.headers().get("content-type").unwrap(),
+                "audio/wav",
+                "{category}/{id} content type"
+            );
+            assert!(test::read_body(response).await.starts_with(b"RIFF"));
+        }
+
+        let response = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri("/api/v1/audio-samples/pad/warm?format=mp3")
+                .insert_header(("Authorization", format!("Bearer {token}")))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers().get("content-type").unwrap(),
+            "audio/mpeg"
+        );
+        assert_eq!(test::read_body(response).await, &b"ID3 runtime pad"[..]);
+    }
+
+    #[tokio::test]
+    async fn audio_sample_endpoints_reject_unknown_and_missing_files() {
+        let db = test_db().await.expect("test database");
+        let user = create_user(&db, "audio-samples-unknown@test.local")
+            .await
+            .expect("test user");
+        let token = create_session_token(&db, user)
+            .await
+            .expect("session token");
+        let directory = tempfile::tempdir().expect("sample mount");
+        let app = test::init_service(
+            build_app(db).app_data(Data::new(AudioSamples::new(directory.path()))),
+        )
+        .await;
+        std::fs::create_dir(directory.path().join("cue")).unwrap();
+        std::fs::write(directory.path().join("cue/not-a-cue.wav"), b"unlisted").unwrap();
+
+        for url in [
+            "/api/v1/audio-samples/cue/not-a-cue",
+            "/api/v1/audio-samples/click/hard",
+            "/api/v1/audio-samples/cue-bank",
+        ] {
+            let request = test::TestRequest::get()
+                .uri(url)
+                .insert_header(("Authorization", format!("Bearer {token}")));
+            assert_eq!(call_status!(app, request), StatusCode::NOT_FOUND, "{url}");
+        }
+    }
+}
+
 mod room_http {
     use actix_web::{http::StatusCode, test};
     use shared::{
@@ -4946,7 +5058,7 @@ mod media_asset_http {
         );
     }
 
-    /// BLC-SONG-023: tracks are MP3 uploads linked one-to-one to songs and expose range playback.
+    /// BLC-SONG-023: tracks allow signed offsets, upload one-to-one, and expose range playback.
     #[actix_web::test]
     async fn song_track_upload_patch_stream_and_delete() {
         let db = test_db().await.unwrap();
@@ -4975,7 +5087,8 @@ mod media_asset_http {
                 .set_json(CreateUploadSession {
                     target: UploadSessionTarget::SongTrack {
                         song_id: song.id.clone(),
-                        offset_samples: 1234,
+                        offset_samples: -1234,
+                        first_section_offset_beats: 0,
                     },
                     sources: vec![UploadSourceDescriptor {
                         byte_length: mp3.len() as u64,
@@ -5015,7 +5128,7 @@ mod media_asset_http {
         assert_eq!(response.status(), StatusCode::CREATED);
         let uploaded: serde_json::Value = test::read_body_json(response).await;
         assert_eq!(uploaded["format"], "mp3");
-        assert_eq!(uploaded["offset_samples"], 1234);
+        assert_eq!(uploaded["offset_samples"], -1234);
         assert_eq!(uploaded["sample_rate_hz"], 44_100);
 
         let response = test::call_service(
@@ -5023,13 +5136,13 @@ mod media_asset_http {
             test::TestRequest::patch()
                 .uri(&format!("/api/v1/songs/{}/track", song.id))
                 .insert_header(("Authorization", format!("Bearer {token}")))
-                .set_json(serde_json::json!({ "offset_samples": 9999 }))
+                .set_json(serde_json::json!({ "offset_samples": -9999 }))
                 .to_request(),
         )
         .await;
         assert_eq!(response.status(), StatusCode::OK);
         let patched: serde_json::Value = test::read_body_json(response).await;
-        assert_eq!(patched["offset_samples"], 9999);
+        assert_eq!(patched["offset_samples"], -9999);
 
         let response = test::call_service(
             &app,

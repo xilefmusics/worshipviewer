@@ -69,6 +69,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/audio-samples/cue-bank": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_cue_bank"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/audio-samples/{category}/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_audio_sample"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/blobs": {
         parameters: {
             query?: never;
@@ -2154,8 +2186,13 @@ export interface components {
             time?: number[] | null;
             titles?: string[] | null;
         };
-        /** @description Update the first-beat offset for an existing song track. */
+        /** @description Update alignment offsets for an existing song track. */
         PatchSongTrack: {
+            /**
+             * Format: int64
+             * @description Signed whole-beat first-section offset; when omitted, preserve the current value.
+             */
+            first_section_offset_beats?: number | null;
             /** Format: int64 */
             offset_samples: number;
         };
@@ -2752,12 +2789,17 @@ export interface components {
         SongTrack: {
             /** Format: int64 */
             byte_length: number;
+            /**
+             * Format: int64
+             * @description Signed whole-beat offset added to the sampler's first-beat alignment.
+             */
+            first_section_offset_beats: number;
             format: components["schemas"]["SongTrackFormat"];
             /** @description Opaque identifier for the stored audio file. */
             id: string;
             /**
              * Format: int64
-             * @description Decoded sample frames from the beginning of the file to the first beat.
+             * @description Signed decoded sample-frame offset from the beginning of the file to the first beat.
              */
             offset_samples: number;
             /**
@@ -2951,6 +2993,11 @@ export interface components {
             /** @enum {string} */
             type: "asset";
         } | {
+            /**
+             * Format: int64
+             * @description Signed whole-beat offset added to the sampler's first-beat alignment.
+             */
+            first_section_offset_beats?: number;
             /** Format: int64 */
             offset_samples?: number;
             song_id: string;
@@ -3068,6 +3115,108 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AboutResponse"];
+                };
+            };
+        };
+    };
+    get_cue_bank: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Encoded cue bank used by the sampler */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Cue bank not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description API rate limit exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    get_audio_sample: {
+        parameters: {
+            query?: {
+                /** @description Sample format: wav (default), or mp3 for pad samples */
+                format?: string;
+            };
+            header?: never;
+            path: {
+                /** @description Sample category: click or pad */
+                category: string;
+                /** @description Stable allowlisted sample name within the category */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Click or pad sample bytes; format determines audio/wav or audio/mpeg */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "audio/*": unknown;
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Sample not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description API rate limit exceeded */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
             };
         };
@@ -7858,7 +8007,7 @@ export interface operations {
                     "application/json": components["schemas"]["SongTrack"];
                 };
             };
-            /** @description Invalid offset_samples */
+            /** @description Invalid song track alignment offset */
             400: {
                 headers: {
                     [name: string]: unknown;

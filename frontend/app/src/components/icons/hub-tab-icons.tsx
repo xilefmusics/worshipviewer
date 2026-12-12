@@ -1,10 +1,10 @@
 import type { HTMLAttributes } from 'react'
 
-import { AudioLinesIcon } from '@/components/icons/lucide-animated/audio-lines-icon'
 import { ChartLineIcon } from '@/components/icons/lucide-animated/chart-line-icon'
 import { ChevronLeftIcon } from '@/components/icons/lucide-animated/chevron-left-icon'
 import { LayersIcon } from '@/components/icons/lucide-animated/layers-icon'
 import { ListMusicIcon } from '@/components/icons/lucide-animated/list-music-icon'
+import { Music2Icon } from '@/components/icons/lucide-animated/music-2-icon'
 import { PlusIcon } from '@/components/icons/lucide-animated/plus-icon'
 import { RoomIcon } from '@/components/icons/lucide-animated/room-icon'
 import { SessionsIcon } from '@/components/icons/lucide-animated/sessions-icon'
@@ -33,10 +33,10 @@ export function IconHubCollections({ className, isHovered, ...rest }: HubTabIcon
   )
 }
 
-/** Songs / “Lieder” — Lucide Animated `audio-lines` */
+/** Songs / “Lieder” — Lucide `music-2` notes */
 export function IconHubSongs({ className, isHovered, ...rest }: HubTabIconProps) {
   return (
-    <AudioLinesIcon
+    <Music2Icon
       className={cn('inline-flex shrink-0', className)}
       isHovered={isHovered}
       size={HUB_TAB_ICON_PX}

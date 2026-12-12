@@ -1,4 +1,5 @@
 import type { components } from '@/api/schema'
+import { invoke, isTauri } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -20,9 +21,16 @@ import {
   scaledColumnTypography,
 } from '@/lib/chord-a4-scale'
 import { chordFormatToRepresentation, type ChordFormatPreference } from '@/lib/chord-format'
-import type { ChordSongData, SongFlowItem } from '@/ports/chord-engine'
+import { getChordEngine } from '@/lib/chord-engine'
+import type { ChordSongData, SongFlowItem, SongOutlineItem } from '@/ports/chord-engine'
 import type { PlayerOverflowStyle } from '@/lib/player/effective-scroll-type'
 import { formatPlayedKeyOffset } from '@/lib/player/transpose-key'
+import {
+  getBrowserSamplerPlayback,
+  jumpBrowserSamplerToSection,
+  type BrowserPlaybackSnapshot,
+} from '@/lib/player/browser-sampler'
+import { samplerSectionEntriesFromOutline } from '@/lib/player/song-track-sections'
 import {
   songArtistForLanguage,
   songTitleForLanguage,
@@ -53,6 +61,47 @@ const LOADING_RENDER_STATE: RenderState = { status: 'loading' }
 type ColumnSection = {
   html: string
   preview: boolean
+}
+
+function hasSectionBodyContent(section: ColumnSection): boolean {
+  return section.html
+    .replace(/<span class="keyword">[\s\S]*?<\/span>/i, '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\(\s*repeat(?:\s+\d+\s*x)?\s*\)/gi, ' ')
+    .replace(/&nbsp;|&#160;|&#xA0;/gi, ' ')
+    .trim().length > 0
+}
+
+type SectionJumpTarget = {
+  sectionIndices: number[]
+  title: string
+}
+
+function previousContentSectionIndex(
+  sections: readonly ColumnSection[] | null,
+  targets: readonly (SectionJumpTarget | null)[],
+  activeIndex: number,
+): number {
+  if (!sections || activeIndex < 0) return -1
+  const activeSection = sections[activeIndex]
+  const activeTitle = targets[activeIndex]?.title
+  if (!activeSection || !activeTitle || hasSectionBodyContent(activeSection)) return -1
+  const activeTitleIdentity = sectionTitleIdentity({ title: activeTitle })
+
+  for (let index = activeIndex - 1; index >= 0; index -= 1) {
+    const section = sections[index]
+    const target = targets[index]
+    if (
+      section &&
+      !section.preview &&
+      target &&
+      sectionTitleIdentity({ title: target.title }) === activeTitleIdentity &&
+      hasSectionBodyContent(section)
+    ) {
+      return index
+    }
+  }
+  return -1
 }
 
 type ChordsThreeColumnSlideProps = {
@@ -351,18 +400,151 @@ ${CONTENT_HOST_SELECTOR} .columns {
   return css
 }
 
-function renderColumnSection(section: ColumnSection | undefined, index: number) {
+function renderColumnSection(
+  section: ColumnSection | undefined,
+  index: number,
+  playNext?: {
+    label: string
+    disabled: boolean
+    queued: boolean
+    onClick: () => void
+  },
+  active = false,
+  iteration?: { current: number; total: number },
+  loop?: {
+    label: string
+    looping: boolean
+    onClick: () => void
+  },
+  context = false,
+) {
   if (!section) return null
+  const iterationBadge = iteration
+    ? `<span class="player-chords-three-column__iteration">(${iteration.current}/${iteration.total})</span>`
+    : ''
+  const html = playNext || iterationBadge || loop
+    ? section.html.replace(
+        /<span class="keyword">[\s\S]*?<\/span>/i,
+        (title) => {
+          const queuedIcon = playNext?.queued
+            ? '<span class="player-chords-three-column__queued-icon" aria-hidden="true">▶</span>'
+            : ''
+          const sectionTitleButton = playNext
+            ? `<button type="button" class="player-chords-three-column__section-title-button" data-player-section-title="true" aria-label="${escapeHtml(playNext.label)}" title="${escapeHtml(playNext.label)}" aria-pressed="${playNext.queued}" aria-current="${active ? 'true' : 'false'}"${playNext.disabled ? ' disabled' : ''}>${queuedIcon}${title}</button>`
+            : title
+          const sectionLoopButton = loop
+            ? `<button type="button" class="player-chords-three-column__section-loop-button${loop.looping ? ' player-chords-three-column__section-loop-button--active' : ''}" data-player-section-loop="true" aria-label="${escapeHtml(loop.label)}" title="${escapeHtml(loop.label)}" aria-pressed="${loop.looping}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H4"/></svg></button>`
+            : ''
+          return `${sectionTitleButton}${iterationBadge}${sectionLoopButton}`
+        },
+      )
+    : section.html
 
   return (
     <div
       key={index}
-      className="player-chords-three-column__section"
+      className={cn(
+        'player-chords-three-column__section',
+        active && 'player-chords-three-column__section--playing',
+        context && 'player-chords-three-column__section--playing-context',
+      )}
       data-section-index={index}
+      onClick={(event) => {
+        const target = event.target
+        if (!(target instanceof Element)) return
+        const loopButton = target.closest<HTMLButtonElement>('[data-player-section-loop]')
+        if (loopButton && !event.currentTarget.contains(loopButton)) return
+        if (loopButton) {
+          loop?.onClick()
+          return
+        }
+        const button = target.closest<HTMLButtonElement>('[data-player-section-title]')
+        if (!button || button.disabled || !event.currentTarget.contains(button)) return
+        playNext?.onClick()
+      }}
     >
-      <div dangerouslySetInnerHTML={{ __html: section.html }} />
+      <div dangerouslySetInnerHTML={{ __html: html }} />
     </div>
   )
+}
+
+function sectionTitleIdentity(section: Pick<SongFlowItem, 'title'>): string {
+  return section.title.trim().toLocaleLowerCase().replace(/\s+/g, ' ')
+}
+
+function sectionIdentity(section: Pick<SongFlowItem, 'title' | 'occurrence_index'>): string {
+  return `${sectionTitleIdentity(section)}:${section.occurrence_index}`
+}
+
+function sectionJumpTargets(
+  sourceOutline: readonly SongOutlineItem[],
+  displayedOutline: readonly SongOutlineItem[],
+  numerator: number,
+  denominator: number,
+): Array<SectionJumpTarget | null> {
+  const sourceIndicesByIdentity = new Map<string, number[]>()
+  const sourceIndicesByTitle = new Map<string, number[]>()
+  sourceOutline.forEach((section, index) => {
+    const identity = sectionIdentity(section)
+    const indices = sourceIndicesByIdentity.get(identity) ?? []
+    indices.push(index)
+    sourceIndicesByIdentity.set(identity, indices)
+
+    const title = sectionTitleIdentity(section)
+    const titleIndices = sourceIndicesByTitle.get(title) ?? []
+    titleIndices.push(index)
+    sourceIndicesByTitle.set(title, titleIndices)
+  })
+
+  const entriesByOutlineIndex = new Map<number, number[]>()
+  samplerSectionEntriesFromOutline(sourceOutline, numerator, denominator).forEach((entry, index) => {
+    const indices = entriesByOutlineIndex.get(entry.outlineIndex) ?? []
+    indices.push(index)
+    entriesByOutlineIndex.set(entry.outlineIndex, indices)
+  })
+
+  const displayedOccurrences = new Map<string, number>()
+  const mappedDisplayedSections = displayedOutline.map((section, index) => {
+    const identity = sectionIdentity(section)
+    const exactSourceIndices = sourceIndicesByIdentity.get(identity)
+    const occurrenceIdentity = exactSourceIndices?.length ? identity : `title:${sectionTitleIdentity(section)}`
+    const sourceIndices = exactSourceIndices?.length
+      ? exactSourceIndices
+      : sourceIndicesByTitle.get(sectionTitleIdentity(section))
+    if (!sourceIndices?.length) return null
+    const occurrence = displayedOccurrences.get(occurrenceIdentity) ?? 0
+    displayedOccurrences.set(occurrenceIdentity, occurrence + 1)
+    const sourceIndex = sourceIndices[Math.min(occurrence, sourceIndices.length - 1)]
+    return {
+      sourceIndex,
+      title: section.title.trim() || `Section ${index + 1}`,
+    }
+  })
+
+  const displayedIndicesBySourceIndex = new Map<number, number[]>()
+  mappedDisplayedSections.forEach((section, index) => {
+    if (!section) return
+    const indices = displayedIndicesBySourceIndex.get(section.sourceIndex) ?? []
+    indices.push(index)
+    displayedIndicesBySourceIndex.set(section.sourceIndex, indices)
+  })
+
+  return mappedDisplayedSections.map((section, index) => {
+    if (!section) return null
+    const samplerIndices = entriesByOutlineIndex.get(section.sourceIndex)
+    if (!samplerIndices?.length) return null
+    const displayedIndices = displayedIndicesBySourceIndex.get(section.sourceIndex) ?? []
+    const occurrence = displayedIndices.indexOf(index)
+    const start = displayedIndices.length > 1
+      ? Math.floor(occurrence * samplerIndices.length / displayedIndices.length)
+      : 0
+    const end = displayedIndices.length > 1
+      ? Math.floor((occurrence + 1) * samplerIndices.length / displayedIndices.length)
+      : samplerIndices.length
+    const sectionIndices = samplerIndices.slice(start, end)
+    if (sectionIndices.length === 0) return null
+    return { sectionIndices, title: section.title }
+  })
 }
 
 function columnTypographyStyle(columnLayout: {
@@ -402,6 +584,7 @@ export function ChordsThreeColumnSlide({
 }: ChordsThreeColumnSlideProps) {
   const { t } = useTranslation()
   const hideChords = useHideChordsPreference()
+  const nativeAudio = isTauri()
   const effectiveFontScale = fontScale * PLAYER_CHORD_SONG_BASE_FONT_SIZE_MULTIPLIER
   const viewportRef = useRef<HTMLDivElement>(null)
   const columnAreaRef = useRef<HTMLDivElement>(null)
@@ -421,6 +604,29 @@ export function ChordsThreeColumnSlide({
     key: string
     columns: number[][]
     needsVerticalScroll: boolean
+  } | null>(null)
+  const [samplerPlayback, setSamplerPlayback] = useState<BrowserPlaybackSnapshot>(() =>
+    getBrowserSamplerPlayback(),
+  )
+  const [sectionJumpErrorSongId, setSectionJumpErrorSongId] = useState<string | null>(null)
+  const [queuedSection, setQueuedSection] = useState<{
+    songId: string
+    displayIndex: number
+    trackIndex: number
+    hasLeftTrackIndex: boolean
+    requestId: string
+  } | null>(null)
+  const [loopedSection, setLoopedSectionState] = useState<{
+    songId: string
+    displayIndex: number
+    trackIndices: number[]
+    requestId: string
+  } | null>(null)
+  const [sectionJumpSnapshot, setSectionJumpSnapshot] = useState<{
+    songData: ChordSongData
+    flow: readonly SongFlowItem[] | null | undefined
+    sections: readonly string[]
+    targets: Array<SectionJumpTarget | null>
   } | null>(null)
 
   const showNextPreview = nextSong != null
@@ -451,6 +657,151 @@ export function ChordsThreeColumnSlide({
     0,
   )
   const nextPreviewRenderState = showNextPreview ? nextRenderState : null
+
+  const jumpToSamplerSection = useCallback(async (sectionIndex: number) => {
+    if (nativeAudio) {
+      await invoke('audio_sample_jump_to_section', { sectionIndex })
+    } else {
+      jumpBrowserSamplerToSection(sectionIndex)
+    }
+  }, [nativeAudio])
+
+  useEffect(() => {
+    let active = true
+    const updateSnapshot = (snapshot: BrowserPlaybackSnapshot) => {
+      setSamplerPlayback(snapshot)
+      setQueuedSection((current) => {
+        if (!current) return null
+        if (current.songId !== song.id) return null
+        if (!snapshot.track) return null
+        const trackIndex = snapshot.trackSectionIndex ?? null
+        if (trackIndex == null) return current
+        if (trackIndex === current.trackIndex) {
+          return current.hasLeftTrackIndex ? null : current
+        }
+        return current.hasLeftTrackIndex ? current : { ...current, hasLeftTrackIndex: true }
+      })
+
+      const currentLoop = loopedSection
+      const currentTrackIndex = snapshot.trackSectionIndex ?? null
+      const loopStartIndex = currentLoop?.trackIndices[0]
+      const loopEndIndex = currentLoop?.trackIndices.at(-1)
+      if (
+        currentLoop?.songId === song.id &&
+        snapshot.track &&
+        currentTrackIndex != null &&
+        loopEndIndex != null &&
+        currentTrackIndex === loopEndIndex &&
+        loopStartIndex != null
+      ) {
+        void jumpToSamplerSection(loopStartIndex).catch(() => {
+          if (active && loopedSection?.requestId === currentLoop.requestId) {
+            setLoopedSectionState(null)
+            setSectionJumpErrorSongId(song.id)
+          }
+        })
+      }
+    }
+    const refresh = () => {
+      if (!nativeAudio) {
+        updateSnapshot(getBrowserSamplerPlayback())
+        return
+      }
+      void invoke<BrowserPlaybackSnapshot>('audio_sample_state')
+        .then((snapshot) => {
+          if (active) updateSnapshot(snapshot)
+        })
+        .catch(() => {})
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 400)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [jumpToSamplerSection, loopedSection, nativeAudio, song.id])
+
+  const renderedSections = renderState.status === 'ready' ? renderState.sections : null
+  useEffect(() => {
+    if (!renderedSections) return
+
+    let active = true
+    void getChordEngine().then((engine) => {
+      const sourceOutline = engine.songOutline(songData)
+      let displayedSong = songData
+      if (flow?.length) {
+        try {
+          displayedSong = engine.applyFlow(structuredClone(songData), [...flow])
+        } catch {
+          // Match chord rendering: an invalid custom flow falls back to source order.
+        }
+      }
+      const displayedOutline = engine.songOutline(displayedSong)
+      const time = songData.time
+      const numerator = Array.isArray(time) && typeof time[0] === 'number' ? time[0] : 4
+      const denominator = Array.isArray(time) && typeof time[1] === 'number' ? time[1] : 4
+      const targets = sectionJumpTargets(
+        sourceOutline,
+        displayedOutline,
+        numerator,
+        denominator,
+      ).slice(0, renderedSections.length)
+      while (targets.length < renderedSections.length) targets.push(null)
+      if (active) setSectionJumpSnapshot({ songData, flow, sections: renderedSections, targets })
+    }).catch(() => {
+      if (active) {
+        setSectionJumpSnapshot({
+          songData,
+          flow,
+          sections: renderedSections,
+          targets: Array.from({ length: renderedSections.length }, () => null),
+        })
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [flow, renderedSections, songData])
+
+  const sectionJumpTargetsForRender =
+    sectionJumpSnapshot?.songData === songData &&
+    sectionJumpSnapshot.flow === flow &&
+    sectionJumpSnapshot.sections === renderedSections
+      ? sectionJumpSnapshot.targets
+      : []
+  const activeTrackSectionIndex = samplerPlayback.track
+    ? samplerPlayback.trackSectionIndex ?? null
+    : null
+  const activeSectionIndex = activeTrackSectionIndex == null
+    ? -1
+    : sectionJumpTargetsForRender.findIndex(
+        (target) => target?.sectionIndices.includes(activeTrackSectionIndex),
+      )
+  const activeSectionTarget = activeSectionIndex >= 0
+    ? sectionJumpTargetsForRender[activeSectionIndex]
+    : null
+
+  const queueSamplerSection = useCallback((displayIndex: number, trackIndex: number) => {
+    const requestId = `${Date.now()}-${Math.random()}`
+    setSectionJumpErrorSongId(null)
+    if (
+      loopedSection &&
+      (loopedSection.songId !== song.id || loopedSection.displayIndex !== displayIndex)
+    ) {
+      setLoopedSectionState(null)
+    }
+    setQueuedSection({
+      songId: song.id,
+      displayIndex,
+      trackIndex,
+      hasLeftTrackIndex: activeTrackSectionIndex == null || activeTrackSectionIndex !== trackIndex,
+      requestId,
+    })
+    void jumpToSamplerSection(trackIndex).catch(() => {
+      setQueuedSection((current) => current?.requestId === requestId ? null : current)
+      setSectionJumpErrorSongId(song.id)
+    })
+  }, [activeTrackSectionIndex, jumpToSamplerSection, loopedSection, song.id])
 
   const language = useMemo(() => songLanguageTagAt(songData, languageIndex), [songData, languageIndex])
   const title = useMemo(
@@ -505,6 +856,11 @@ export function ChordsThreeColumnSlide({
     nextPreviewRenderState,
     metaLabels,
   ])
+  const previousContentSection = previousContentSectionIndex(
+    columnSections,
+    sectionJumpTargetsForRender,
+    activeSectionIndex,
+  )
 
   const combinedColumnCss = useMemo(() => {
     if (renderState.status !== 'ready') return ''
@@ -737,6 +1093,9 @@ export function ChordsThreeColumnSlide({
       )}
       style={{ '--player-chord-song-font-scale': effectiveFontScale } as CSSProperties}
     >
+      {sectionJumpErrorSongId === song.id ? (
+        <span role="alert" className="sr-only">{t('player.sectionQueueFailed')}</span>
+      ) : null}
       {renderState.status === 'loading' ? (
         <p className="py-12 text-center text-sm text-[var(--color-muted-foreground)]">{t('common.load')}</p>
       ) : null}
@@ -829,9 +1188,88 @@ export function ChordsThreeColumnSlide({
                               : undefined,
                         }}
                       >
-                        {sectionIndices.map((sectionIndex) =>
-                          renderColumnSection(columnSections[sectionIndex], sectionIndex),
-                        )}
+                        {sectionIndices.map((sectionIndex) => {
+                          const section = columnSections[sectionIndex]
+                          const target = !section?.preview
+                            ? sectionJumpTargetsForRender[sectionIndex]
+                            : null
+                          const iterationIndex = target?.sectionIndices.indexOf(
+                            activeTrackSectionIndex ?? -1,
+                          ) ?? -1
+                          const iteration =
+                            target != null &&
+                            activeSectionTarget === target &&
+                            iterationIndex >= 0 &&
+                            target.sectionIndices.length > 1
+                              ? {
+                                  current: iterationIndex + 1,
+                                  total: target.sectionIndices.length,
+                                }
+                              : undefined
+                          const isPlayingSection =
+                            samplerPlayback.track && sectionIndex === activeSectionIndex
+                          const isPlayingContextSection =
+                            samplerPlayback.track && sectionIndex === previousContentSection
+                          const isLoopingSection =
+                            loopedSection?.songId === song.id &&
+                            loopedSection.displayIndex === sectionIndex
+                          return renderColumnSection(
+                            section,
+                            sectionIndex,
+                            section?.preview || !samplerPlayback.track
+                              ? undefined
+                              : {
+                                  label: t('player.playSectionNext', {
+                                    section: target?.title ?? `Section ${sectionIndex + 1}`,
+                                  }),
+                                  disabled: !target,
+                                  queued:
+                                    queuedSection?.songId === song.id &&
+                                    queuedSection.displayIndex === sectionIndex,
+                                  onClick: () => {
+                                    const trackIndex = target?.sectionIndices[0]
+                                    if (trackIndex != null) queueSamplerSection(sectionIndex, trackIndex)
+                                  },
+                                },
+                            isPlayingSection,
+                            iteration,
+                            isPlayingSection && target
+                              ? {
+                                  label: t(
+                                    isLoopingSection
+                                      ? 'player.stopLoopingSection'
+                                      : 'player.loopSection',
+                                    { section: target.title },
+                                  ),
+                                  looping: isLoopingSection,
+                                  onClick: () => {
+                                    setSectionJumpErrorSongId(null)
+                                    if (isLoopingSection) {
+                                      const loopEndIndex = loopedSection?.trackIndices.at(-1)
+                                      if (
+                                        loopedSection?.songId === song.id &&
+                                        loopEndIndex != null &&
+                                        activeTrackSectionIndex === loopEndIndex
+                                      ) {
+                                        void jumpToSamplerSection(loopEndIndex + 1).catch(() => {
+                                          setSectionJumpErrorSongId(song.id)
+                                        })
+                                      }
+                                      setLoopedSectionState(null)
+                                      return
+                                    }
+                                    setLoopedSectionState({
+                                      songId: song.id,
+                                      displayIndex: sectionIndex,
+                                      trackIndices: [...target.sectionIndices],
+                                      requestId: `${Date.now()}-${Math.random()}`,
+                                    })
+                                  },
+                                }
+                              : undefined,
+                            isPlayingContextSection,
+                          )
+                        })}
                       </div>
                     ))}
                   </div>

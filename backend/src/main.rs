@@ -178,6 +178,7 @@ async fn main() -> AnyResult<()> {
         blob_upload_max_bytes = settings.blob_upload_max_bytes,
         blob_dir = %settings.blob_dir,
         profile_picture_dir = %settings.profile_picture_dir,
+        audio_samples_dir = %settings.audio_samples_dir,
         production = production,
         static_dir = %static_dir,
         oidc_providers = ?oidc_provider_ids,
@@ -259,6 +260,9 @@ async fn main() -> AnyResult<()> {
     let profile_picture_limits = Data::new(settings.profile_picture_limits());
     let cover_upload_limits = Data::new(settings.cover_upload_limits());
     let media_asset_upload_limits = settings.media_asset_upload_limits();
+    let audio_samples = Data::new(backend::resources::audio_samples::AudioSamples::new(
+        settings.audio_samples_dir.as_str(),
+    ));
 
     HttpServer::new(move || {
         App::new()
@@ -277,6 +281,7 @@ async fn main() -> AnyResult<()> {
             .app_data(Data::new(collection_service.clone()))
             .app_data(Data::new(media_service.clone()))
             .app_data(Data::new(media_asset_service.clone()))
+            .app_data(audio_samples.clone())
             .app_data(Data::new(media_processing.clone()))
             .app_data(Data::new(song_service.clone()))
             .app_data(Data::new(setlist_service.clone()))

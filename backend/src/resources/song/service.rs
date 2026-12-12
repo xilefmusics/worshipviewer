@@ -213,13 +213,19 @@ impl<R: SongRepository, L: LikedSongIds, C: CollectionRepository> SongService<R,
         &self,
         ctx: &AuthorizationContext,
         id: &str,
-        offset_samples: u64,
+        offset_samples: i64,
+        first_section_offset_beats: Option<i64>,
     ) -> Result<SongTrack, AppError> {
         self.require_song_track_write_access_for_user(ctx, id)
             .await?;
         Ok(self
             .repo
-            .patch_song_track_offset(&ctx.write_teams(), id, offset_samples)
+            .patch_song_track_offset(
+                &ctx.write_teams(),
+                id,
+                offset_samples,
+                first_section_offset_beats,
+            )
             .await?
             .into_public())
     }

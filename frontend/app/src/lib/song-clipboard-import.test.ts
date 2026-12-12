@@ -23,6 +23,7 @@ function mockEngine(overrides: Partial<ChordEngine> = {}): ChordEngine {
     customFlow: vi.fn(() => []),
     applyFlow: vi.fn((song) => song),
     ...overrides,
+    songOutline: overrides.songOutline ?? vi.fn(() => []),
   }
 }
 

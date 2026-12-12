@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "local-app",
+  "description": "Allow local bundled and development code to use registered app commands.",
+  "windows": ["main", "presentation-*"],
+  "permissions": ["all-app-commands"]
+}

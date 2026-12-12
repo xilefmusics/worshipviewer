@@ -34,6 +34,7 @@ pub fn scope(
         .service(
             web::scope("")
                 .wrap(RequireUser)
+                .service(crate::resources::audio_samples::scope())
                 .service(blob::rest::scope(blob_upload_max_bytes))
                 .service(profile_picture::scope(avatar_upload_max_bytes))
                 .service(collection::rest::scope(blob_upload_max_bytes))

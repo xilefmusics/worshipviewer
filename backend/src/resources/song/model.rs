@@ -128,7 +128,9 @@ impl SongRecord {
 pub struct SongTrackRecord {
     pub id: String,
     pub format: String,
-    pub offset_samples: u64,
+    pub offset_samples: i64,
+    #[serde(default)]
+    pub first_section_offset_beats: i64,
     pub sample_rate_hz: u32,
     pub byte_length: u64,
     pub etag: String,
@@ -142,6 +144,7 @@ impl SongTrackRecord {
                 SongTrackFormat::Mp3 => "mp3".into(),
             },
             offset_samples: track.offset_samples,
+            first_section_offset_beats: track.first_section_offset_beats,
             sample_rate_hz: track.sample_rate_hz,
             byte_length: track.byte_length,
             etag,
@@ -156,6 +159,7 @@ impl SongTrackRecord {
                 _ => SongTrackFormat::Mp3,
             },
             offset_samples: self.offset_samples,
+            first_section_offset_beats: self.first_section_offset_beats,
             sample_rate_hz: self.sample_rate_hz,
             byte_length: self.byte_length,
         }

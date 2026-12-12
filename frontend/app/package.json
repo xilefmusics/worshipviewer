@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "node ../scripts/with-env.mjs vite",
     "tauri": "tauri",
-    "tauri:dev": "tauri dev",
+    "tauri:dev": "tauri dev --config ./src-tauri/tauri.dev.conf.json",
     "tauri:build": "tauri build",
     "build": "tsc -b && vite build",
     "lint": "eslint .",

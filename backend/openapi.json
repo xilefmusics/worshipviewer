@@ -2202,11 +2202,18 @@
       },
       "PatchSongTrack": {
         "additionalProperties": false,
-        "description": "Update the first-beat offset for an existing song track.",
+        "description": "Update alignment offsets for an existing song track.",
         "properties": {
+          "first_section_offset_beats": {
+            "description": "Signed whole-beat first-section offset; when omitted, preserve the current value.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "offset_samples": {
             "format": "int64",
-            "minimum": 0,
             "type": "integer"
           }
         },
@@ -3996,6 +4003,11 @@
             "minimum": 0,
             "type": "integer"
           },
+          "first_section_offset_beats": {
+            "description": "Signed whole-beat offset added to the sampler's first-beat alignment.",
+            "format": "int64",
+            "type": "integer"
+          },
           "format": {
             "$ref": "#/components/schemas/SongTrackFormat"
           },
@@ -4004,9 +4016,8 @@
             "type": "string"
           },
           "offset_samples": {
-            "description": "Decoded sample frames from the beginning of the file to the first beat.",
+            "description": "Signed decoded sample-frame offset from the beginning of the file to the first beat.",
             "format": "int64",
-            "minimum": 0,
             "type": "integer"
           },
           "sample_rate_hz": {
@@ -4020,6 +4031,7 @@
           "id",
           "format",
           "offset_samples",
+          "first_section_offset_beats",
           "sample_rate_hz",
           "byte_length"
         ],
@@ -4626,9 +4638,13 @@
           },
           {
             "properties": {
+              "first_section_offset_beats": {
+                "description": "Signed whole-beat offset added to the sampler's first-beat alignment.",
+                "format": "int64",
+                "type": "integer"
+              },
               "offset_samples": {
                 "format": "int64",
-                "minimum": 0,
                 "type": "integer"
               },
               "song_id": {
@@ -4808,6 +4824,143 @@
         "summary": "Public metadata: which build is running (no authentication).",
         "tags": [
           "About"
+        ]
+      }
+    },
+    "/api/v1/audio-samples/cue-bank": {
+      "get": {
+        "operationId": "get_cue_bank",
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {}
+            },
+            "description": "Encoded cue bank used by the sampler"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Cue bank not found"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "API rate limit exceeded"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "SessionToken": []
+          }
+        ],
+        "tags": [
+          "Audio samples"
+        ]
+      }
+    },
+    "/api/v1/audio-samples/{category}/{id}": {
+      "get": {
+        "operationId": "get_audio_sample",
+        "parameters": [
+          {
+            "description": "Sample category: click or pad",
+            "in": "path",
+            "name": "category",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Stable allowlisted sample name within the category",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sample format: wav (default), or mp3 for pad samples",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "audio/*": {}
+            },
+            "description": "Click or pad sample bytes; format determines audio/wav or audio/mpeg"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Authentication required"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Sample not found"
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "API rate limit exceeded"
+          }
+        },
+        "security": [
+          {
+            "SessionCookie": []
+          },
+          {
+            "SessionToken": []
+          }
+        ],
+        "tags": [
+          "Audio samples"
         ]
       }
     },
@@ -11386,7 +11539,7 @@
                 }
               }
             },
-            "description": "Invalid offset_samples"
+            "description": "Invalid song track alignment offset"
           },
           "401": {
             "content": {
@@ -15348,6 +15501,14 @@
         "url": "https://github.com/xilefmusics/worshipviewer/blob/main/docs/business-logic-constraints/media.md"
       },
       "name": "Media"
+    },
+    {
+      "description": "Authenticated sampler asset downloads from runtime storage.",
+      "externalDocs": {
+        "description": "Business logic constraints (markdown in repository).",
+        "url": "https://github.com/xilefmusics/worshipviewer/blob/main/docs/business-logic-constraints/audio-samples.md"
+      },
+      "name": "Audio samples"
     },
     {
       "description": "Binary image assets: metadata, byte upload/download with cache headers.",

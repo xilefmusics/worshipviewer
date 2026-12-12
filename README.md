@@ -249,6 +249,7 @@ Configuration is driven by environment variables (uppercase names matching the `
 The generic fixture uses these synthetic accounts for ACL testing: `platform-admin@worshipviewer.test`, `team-admin@worshipviewer.test`, `maintainer@worshipviewer.test`, `guest@worshipviewer.test`, and `outsider@worshipviewer.test`. They remain separate from `INITIAL_ADMIN_USER_EMAIL`.
 
 - **Static assets and uploads:** `STATIC_DIR`, `BLOB_DIR`, `PROFILE_PICTURE_DIR`, `BLOB_UPLOAD_MAX_BYTES`, `MEDIA_STAGING_DIR`, and persistent `MEDIA_FINAL_DIR`.
+- **Sampler assets.** Set `AUDIO_SAMPLES_DIR` to the mounted sample pack. The default is `audio-samples` relative to the backend working directory. The pack contains `click/` and `pad/` samples and `cue/cues.cuebank`. For a container, add `--mount type=bind,src=/host/sample-pack,dst=/app/audio-samples,readonly -e AUDIO_SAMPLES_DIR=/app/audio-samples` to `docker run`. See the [audio samples contract](docs/business-logic-constraints/audio-samples.md) for the supported formats.
 - **Rate limits:** `AUTH_RATE_LIMIT_RPS`, `AUTH_RATE_LIMIT_BURST`, `API_RATE_LIMIT_RPS`, `API_RATE_LIMIT_BURST`.
 - **OpenAPI metadata:** `OPENAPI_CONTACT_EMAIL`, `OPENAPI_IMPRINT_URL`.
 

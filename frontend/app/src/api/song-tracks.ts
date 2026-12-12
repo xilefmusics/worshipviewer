@@ -39,10 +39,16 @@ export async function patchSongTrack(
   queryClient: QueryClient,
   songId: string,
   offsetSamples: number,
+  firstSectionOffsetBeats?: number,
 ): Promise<SongTrack> {
   const result = await api.PATCH('/api/v1/songs/{id}/track', {
     params: { path: { id: songId } },
-    body: { offset_samples: offsetSamples },
+    body: {
+      offset_samples: offsetSamples,
+      ...(firstSectionOffsetBeats == null
+        ? {}
+        : { first_section_offset_beats: firstSectionOffsetBeats }),
+    },
   })
   return requireTrack(queryClient, result, 'Could not update the song track.')
 }

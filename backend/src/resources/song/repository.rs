@@ -52,7 +52,8 @@ pub trait SongRepository: Send + Sync {
         &self,
         write_teams: &[RecordId],
         id: &str,
-        offset_samples: u64,
+        offset_samples: i64,
+        first_section_offset_beats: Option<i64>,
     ) -> Result<SongTrackRecord, AppError>;
 
     async fn delete_song_track(

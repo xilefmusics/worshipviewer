@@ -9,6 +9,7 @@ export type PlayerViewState = {
   transposeOffsetByItem?: Record<number, number | null>
   capoByItem?: Record<number, CapoShapeKey | null>
   languageByItem?: Record<number, number>
+  tempoByItem?: Record<number, number | null>
   itemIndex?: number
   /** Intra-item page when scroll mode supports paging within an item. */
   pageOffset?: number
@@ -26,7 +27,7 @@ export function readPlayerViewState(
   try {
     const raw = safeGetItem(playerViewStorageKey(type, id), storage)
     if (!raw) {
-      return { transposeByItem: {}, capoByItem: {}, languageByItem: {} }
+      return { transposeByItem: {}, capoByItem: {}, languageByItem: {}, tempoByItem: {} }
     }
     const parsed = JSON.parse(raw) as Partial<PlayerViewState>
     const itemIndex = parseOptionalPlayerIndex(parsed.itemIndex)
@@ -37,11 +38,12 @@ export function readPlayerViewState(
       transposeOffsetByItem: parsed.transposeOffsetByItem ?? {},
       capoByItem: parsed.capoByItem ?? {},
       languageByItem: parsed.languageByItem ?? {},
+      tempoByItem: parsed.tempoByItem ?? {},
       ...(itemIndex != null ? { itemIndex } : {}),
       ...(pageOffset != null ? { pageOffset } : {}),
     }
   } catch {
-    return { transposeByItem: {}, capoByItem: {}, languageByItem: {} }
+    return { transposeByItem: {}, capoByItem: {}, languageByItem: {}, tempoByItem: {} }
   }
 }
 
@@ -158,6 +160,23 @@ export function clearLanguageForItem(state: PlayerViewState, itemIndex: number):
   const next = { ...(state.languageByItem ?? {}) }
   delete next[itemIndex]
   return { ...state, languageByItem: next }
+}
+
+export function setTempoForItem(
+  state: PlayerViewState,
+  itemIndex: number,
+  tempo: number,
+): PlayerViewState {
+  return {
+    ...state,
+    tempoByItem: { ...(state.tempoByItem ?? {}), [itemIndex]: tempo },
+  }
+}
+
+export function clearTempoForItem(state: PlayerViewState, itemIndex: number): PlayerViewState {
+  const next = { ...(state.tempoByItem ?? {}) }
+  delete next[itemIndex]
+  return { ...state, tempoByItem: next }
 }
 
 export function setPlayerItemIndex(state: PlayerViewState, itemIndex: number): PlayerViewState {

@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "development",
+  "description": "Allow the loopback Vite development server to use desktop commands.",
+  "windows": ["main", "presentation-*"],
+  "remote": {
+    "urls": ["http://127.0.0.1:5173/**"]
+  },
+  "permissions": ["core:default", "all-app-commands"]
+}

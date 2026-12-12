@@ -34,7 +34,7 @@ fn authorize(window: &WebviewWindow) -> Result<(), String> {
     if window.label() != "main" {
         return Err("Only the controller can manage outputs".into());
     }
-    super::app_origin(window).map(|_| ())
+    super::trusted_app_origin(window).map(|_| ())
 }
 
 fn displays(app: &AppHandle) -> Result<Vec<Display>, String> {
