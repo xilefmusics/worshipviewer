@@ -98,6 +98,7 @@ let warmPadBytes: Uint8Array | null = null
 let cueBankBytes: Uint8Array | null = null
 let samplePackBytes: SamplePackBytes | null = null
 let sampler: BrowserSampler | null = null
+let restoreAudioSession: (() => void) | undefined
 let consumers = 0
 let songConfig: SongConfig = { songId: '', bpm: 120, numerator: 4, denominator: 4, keyLevel: 0 }
 let mix = { ...DEFAULT_MIX }
@@ -121,6 +122,8 @@ export function retainBrowserSampler(): () => void {
       current.shutdown()
     } finally {
       current.free()
+      restoreAudioSession?.()
+      restoreAudioSession = undefined
       registeredPads.clear()
       registeredPads.add(0)
       registeredTracks.clear()
@@ -194,16 +197,14 @@ export async function setBrowserSamplerPad(index: number): Promise<void> {
   const safeIndex = Math.max(0, Math.min(PAD_PRESET_IDS.length - 1, Math.trunc(index)))
   selectedPadIndex = safeIndex
   if (!wasm || !warmPadBytes) return
-  const instance = ensureSampler()
-  if (!registeredPads.has(safeIndex)) {
-    const bytes = await loadPadSample(safeIndex)
-    if (sampler !== instance) return
+  const bytes = registeredPads.has(safeIndex) ? null : await loadPadSample(safeIndex)
+  const instance = sampler
+  if (!instance || selectedPadIndex !== safeIndex) return
+  if (bytes && !registeredPads.has(safeIndex)) {
     instance.registerPad(safeIndex, bytes)
     registeredPads.add(safeIndex)
   }
-  if (sampler === instance && selectedPadIndex === safeIndex) {
-    instance.setPad(safeIndex, songConfig.keyLevel)
-  }
+  instance.setPad(safeIndex, songConfig.keyLevel)
 }
 
 export function setBrowserSamplerPadBrightness(brightness: number): void {
@@ -235,18 +236,26 @@ export async function prepareBrowserSongTrack(config: BrowserSongTrackConfig): P
   }
 }
 
-export function toggleBrowserSampler(
+export async function toggleBrowserSampler(
   channel: SamplerChannel,
   trackConfig?: BrowserSongTrackConfig,
 ): Promise<BrowserPlaybackSnapshot> {
   const instance = ensureSampler()
   applySamplerConfig(instance)
   applySamplerMix(instance)
+  if (
+    channel === 'pad' &&
+    !registeredPads.has(selectedPadIndex) &&
+    !parsePlayback(instance.stateJson()).pad
+  ) {
+    await setBrowserSamplerPad(selectedPadIndex)
+    if (sampler !== instance) throw new Error('Browser sampler was stopped')
+  }
   const trackId = trackConfig ? samplerTrackId(trackConfig) : ''
 
   const isTrackChannel = channel === 'track' || channel === 'track_silent'
   if (!isTrackChannel || parsePlayback(instance.stateJson()).track) {
-    return Promise.resolve(parsePlayback(instance.toggle(channel, trackId)))
+    return parsePlayback(instance.toggle(channel, trackId))
   }
   if (!trackConfig) throw new Error('No song track is loaded')
 
@@ -262,7 +271,8 @@ export function jumpBrowserSamplerToSection(index: number): void {
   if (!Number.isSafeInteger(index) || index < 0) {
     throw new Error('Invalid song track section index')
   }
-  ensureSampler().jumpToSection(index)
+  if (!sampler) throw new Error('Browser sampler is not playing')
+  sampler.jumpToSection(index)
 }
 
 export function getBrowserSamplerPlayback(): BrowserPlaybackSnapshot {
@@ -303,13 +313,34 @@ function ensureSampler(): BrowserSampler {
   if (!wasm || !warmPadBytes || !samplePackBytes || !cueBankBytes) {
     throw new Error('Browser sampler is still loading')
   }
-  const instance = new wasm.BrowserSampler(warmPadBytes, ...samplePackBytes, cueBankBytes)
-  sampler = instance
-  applySamplerConfig(instance)
-  applySamplerMix(instance)
-  instance.setClickMode(clickMode)
-  instance.setPadBrightness(padBrightness)
-  return instance
+  // The WASM constructor starts Web Audio. Run it within the Play gesture, before any await.
+  const restoreSession = startPlaybackAudioSession()
+  let instance: BrowserSampler | undefined
+  try {
+    instance = new wasm.BrowserSampler(warmPadBytes, ...samplePackBytes, cueBankBytes)
+    applySamplerConfig(instance)
+    applySamplerMix(instance)
+    instance.setClickMode(clickMode)
+    instance.setPadBrightness(padBrightness)
+    sampler = instance
+    restoreAudioSession = restoreSession
+    return instance
+  } catch (error) {
+    instance?.free()
+    restoreSession?.()
+    throw error
+  }
+}
+
+function startPlaybackAudioSession(): (() => void) | undefined {
+  const { audioSession } = navigator as Navigator & { audioSession?: { type: string } }
+  if (!audioSession || audioSession.type === 'playback') return
+  const previousType = audioSession.type
+  // iOS can silence the default Web Audio session when the device is in Silent Mode.
+  audioSession.type = 'playback'
+  return () => {
+    if (audioSession.type === 'playback') audioSession.type = previousType
+  }
 }
 
 function applySamplerConfig(instance: BrowserSampler): void {

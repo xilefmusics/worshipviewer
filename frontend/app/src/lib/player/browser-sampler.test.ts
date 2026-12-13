@@ -4,8 +4,10 @@ const browserSamplerMocks = vi.hoisted(() => ({
   constructor: vi.fn(),
   configure: vi.fn(),
   free: vi.fn(),
+  registerPad: vi.fn(),
   setClickMode: vi.fn(),
   setMix: vi.fn(),
+  setPad: vi.fn(),
   setPadBrightness: vi.fn(),
   shutdown: vi.fn(),
   stateJson: vi.fn(() => JSON.stringify({ click: false, guide: false, pad: false, track: false })),
@@ -20,8 +22,10 @@ vi.mock('@worshipviewer/chordlib-wasm', () => ({
     }
     configure = browserSamplerMocks.configure
     free = browserSamplerMocks.free
+    registerPad = browserSamplerMocks.registerPad
     setClickMode = browserSamplerMocks.setClickMode
     setMix = browserSamplerMocks.setMix
+    setPad = browserSamplerMocks.setPad
     setPadBrightness = browserSamplerMocks.setPadBrightness
     shutdown = browserSamplerMocks.shutdown
     stateJson = browserSamplerMocks.stateJson
@@ -115,5 +119,73 @@ describe('browser sampler cue bank loading', () => {
       'Pad sample response has content type audio/wav; expected audio/mpeg',
     )
     expect(requestedUrls).toContain('/api/v1/audio-samples/pad/warm?format=mp3&v=1')
+  })
+})
+
+describe('browser sampler playback activation', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(Uint8Array.of(1, 2, 3))))
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.clearAllMocks()
+  })
+
+  it('creates the audio output during the first playback call after preloading the default pad', async () => {
+    const audioSession = { type: 'auto' }
+    vi.stubGlobal('navigator', { audioSession })
+    const {
+      prepareBrowserSampler,
+      retainBrowserSampler,
+      setBrowserSamplerPad,
+      toggleBrowserSampler,
+    } = await import('./browser-sampler')
+
+    const release = retainBrowserSampler()
+    try {
+      await prepareBrowserSampler()
+      await setBrowserSamplerPad(0)
+      expect(browserSamplerMocks.constructor).not.toHaveBeenCalled()
+      expect(audioSession.type).toBe('auto')
+
+      const playback = toggleBrowserSampler('guide')
+      expect(audioSession.type).toBe('playback')
+      expect(browserSamplerMocks.constructor).toHaveBeenCalledTimes(1)
+      expect(await playback).toMatchObject({ guide: true })
+    } finally {
+      release()
+    }
+    expect(audioSession.type).toBe('auto')
+  })
+
+  it('registers the preloaded pad before its first playback', async () => {
+    const {
+      prepareBrowserSampler,
+      retainBrowserSampler,
+      setBrowserSamplerPad,
+      toggleBrowserSampler,
+    } = await import('./browser-sampler')
+
+    const release = retainBrowserSampler()
+    try {
+      await prepareBrowserSampler()
+      await setBrowserSamplerPad(1)
+      expect(browserSamplerMocks.constructor).not.toHaveBeenCalled()
+      expect(browserSamplerMocks.registerPad).not.toHaveBeenCalled()
+      expect(fetch).toHaveBeenCalledTimes(5)
+
+      const playback = toggleBrowserSampler('pad')
+      expect(browserSamplerMocks.constructor).toHaveBeenCalledTimes(1)
+      await playback
+
+      expect(fetch).toHaveBeenCalledTimes(5)
+      expect(browserSamplerMocks.registerPad).toHaveBeenCalledWith(1, Uint8Array.of(1, 2, 3))
+      expect(browserSamplerMocks.setPad).toHaveBeenCalledWith(1, 0)
+      expect(browserSamplerMocks.setPad).toHaveBeenCalledBefore(browserSamplerMocks.toggle)
+    } finally {
+      release()
+    }
   })
 })
