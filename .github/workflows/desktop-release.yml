@@ -60,15 +60,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev libdbus-1-dev libssl-dev librsvg2-dev libasound2-dev libclang-dev patchelf xdg-utils
 
-      - name: Install desktop build tooling
-        # Tauri loads the hosted app. Skip the frontend WASM postinstall.
-        run: pnpm install --frozen-lockfile --ignore-scripts
-
       - name: Set package version from release tag
         shell: bash
         run: |
           node scripts/set-desktop-release-version.mjs "$GITHUB_REF_NAME"
           echo "VITE_APP_VERSION=$GITHUB_REF_NAME" >> "$GITHUB_ENV"
+
+      - name: Install desktop build tooling
+        # Install after version stamping so pnpm tauri does not reinstall and run the web postinstall.
+        run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Import Apple Developer certificate
         id: apple-signing
