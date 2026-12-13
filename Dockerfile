@@ -32,9 +32,19 @@ RUN if [ -n "${GIT_COMMIT_SHA:-}" ]; then export GIT_COMMIT_SHA; else unset GIT_
 
 # Compile WASM independently so app and backend edits reuse this layer.
 FROM toolchain AS wasm-builder
+ARG EMSDK_VERSION=7.0.4
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends clang git libclang-dev python3 xz-utils && \
+    rm -rf /var/lib/apt/lists/* && \
+    git clone --depth 1 --branch "$EMSDK_VERSION" https://github.com/emscripten-core/emsdk.git /opt/emsdk && \
+    /opt/emsdk/emsdk install "$EMSDK_VERSION" && \
+    /opt/emsdk/emsdk activate "$EMSDK_VERSION"
+ENV PATH="/opt/emsdk/upstream/emscripten:${PATH}" \
+    EM_CONFIG=/opt/emsdk/.emscripten
 WORKDIR /wrk/frontend
 COPY ./frontend/crates/chordlib-wasm ./crates/chordlib-wasm
-RUN wasm-pack build crates/chordlib-wasm --target web --out-dir ../../packages/chordlib-wasm/pkg --release
+COPY ./frontend/scripts/build-wasm.mjs ./scripts/build-wasm.mjs
+RUN node ./scripts/build-wasm.mjs
 
 FROM toolchain AS frontend-builder
 ARG APP_VERSION=0.0.0-dev

@@ -47,7 +47,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@v1
         with:
           toolchain: 1.98.1
-          targets: wasm32-unknown-unknown,${{ matrix.target }}
+          targets: ${{ matrix.target }}
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -58,14 +58,11 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev libdbus-1-dev libssl-dev librsvg2-dev libasound2-dev patchelf xdg-utils
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev libdbus-1-dev libssl-dev librsvg2-dev libasound2-dev libclang-dev patchelf xdg-utils
 
-      - name: Install wasm-pack
-        shell: bash
-        run: curl -fsSL https://rustwasm.github.io/wasm-pack/installer/init.sh | VERSION=0.15.0 sh
-
-      - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Install desktop build tooling
+        # Tauri loads the hosted app. Skip the frontend WASM postinstall.
+        run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Set package version from release tag
         shell: bash
