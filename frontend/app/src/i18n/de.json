@@ -315,6 +315,7 @@
       "start": "Starten",
       "stop": "Stoppen",
       "volume": "Lautstärke",
+      "mainMenu": "Hauptmenü",
       "clickMode": "Modus",
       "clickModes": {
         "soft": "Leise",
@@ -323,6 +324,8 @@
       },
       "pad": "Pad",
       "brightness": "Helligkeit",
+      "attack": "Anstieg",
+      "release": "Ausklingen",
       "padSound": "Klang",
       "padOptions": {
         "warm": "Warm",
@@ -339,6 +342,9 @@
         "classic": "Klassisch"
       },
       "trackGuide": "Track / Guide",
+      "guideTrackLink": "Guide und Track",
+      "linkGuideTrack": "Guide und Track koppeln",
+      "unlinkGuideTrack": "Guide und Track entkoppeln",
       "mode": "Track- und Guide-Wiedergabe",
       "modeLabel": "Modus",
       "modeOptions": {
@@ -356,8 +362,16 @@
     "samples": {
       "clickStart": "Klick starten",
       "clickStop": "Klick stoppen",
+      "clickGestureHint": "Tippen schaltet den Klick um. Nach oben oder unten wischen oder scrollen öffnet Klickmodi und Lautstärke. In der Karussellansicht nach oben oder unten wischen oder scrollen, um Einstellungen zu wechseln oder zu den Steuerelementen zurückzukehren. Zum Schließen außerhalb tippen oder Escape drücken.",
+      "trackStart": "Track starten",
+      "trackStop": "Track stoppen",
+      "trackGestureHint": "Tippen schaltet den Track um. Nach oben oder unten wischen oder scrollen öffnet Track-Lautstärke und die Kopplung mit dem Guide. In der Karussellansicht nach oben oder unten wischen oder scrollen, um Einstellungen zu wechseln oder zu den Steuerelementen zurückzukehren. Zum Schließen außerhalb tippen oder Escape drücken.",
+      "padGestureHint": "Tippen schaltet das Pad um. Nach oben oder unten wischen oder scrollen öffnet Klänge, Lautstärke, Helligkeit sowie Anstieg und Ausklingen. In der Karussellansicht nach oben oder unten wischen oder scrollen, um Einstellungen zu wechseln oder zu den Steuerelementen zurückzukehren. Zum Schließen außerhalb tippen oder Escape drücken.",
       "guideStart": "Guide starten",
       "guideStop": "Guide stoppen",
+      "guideGestureHint": "Tippen schaltet den Guide um. Nach oben oder unten wischen oder scrollen öffnet Guide-Lautstärke und die Kopplung mit dem Track. In der Karussellansicht nach oben oder unten wischen oder scrollen, um Einstellungen zu wechseln oder zu den Steuerelementen zurückzukehren. Zum Schließen außerhalb tippen oder Escape drücken.",
+      "guideTrackLinked": "Guide und Track sind gekoppelt.",
+      "guideTrackUnlinked": "Guide und Track sind nicht gekoppelt.",
       "padStart": "Pad starten",
       "padStop": "Pad stoppen",
       "preparing": "Audio wird vorbereitet…",
@@ -433,6 +447,8 @@
       "title": "Tempo ändern",
       "current": "Tempo: {{bpm}} BPM, ändern",
       "inputLabel": "BPM",
+      "defaultLabel": "Standard",
+      "songDefault": "Song-Standard: {{bpm}} BPM",
       "apply": "Übernehmen",
       "resetToSongDefault": "Song-Standard verwenden"
     },

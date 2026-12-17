@@ -11,11 +11,93 @@ async function openPlayer(page: import('@playwright/test').Page, seed: import('.
       ...MINIMAL_SONG_DATA,
       titles: [`${token}-player`],
       key: { level: 0 },
+      tempo: 66,
+      time: [4, 4],
     },
   })
   await seed.patchCollection(coll.id, [song.id])
   await gotoEn(page, `/player?type=collection&id=${coll.id}&index=0&mode=sheet`)
   return { coll, song }
+}
+
+for (const viewportWidth of [959, 375, 320]) {
+  test(`sheet audio controls stay in one row at ${viewportWidth}px`, async ({ page, seed }) => {
+    const token = uniqueToken('audio')
+    await page.setViewportSize({ width: viewportWidth, height: 945 })
+    await openPlayer(page, seed, token)
+    const title = page.getByRole('heading', { name: `${token}-player` })
+    const tempo = page.getByText('66 BPM in 4/4')
+    const panel = page.getByRole('group', { name: 'Audio controls' })
+    const close = panel.getByRole('button', { name: 'Close' })
+    const click = page.getByRole('button', { name: 'Start click' })
+    const pad = page.getByRole('button', { name: 'Start pad' })
+
+    for (const [toggle, dx, dy, name] of [
+      [click, 0, -30, 'Click Mode'],
+      [click, 0, 30, 'Click Volume'],
+      [pad, 0, -30, 'Sound'],
+      [pad, 0, 30, 'Pad Volume'],
+      [pad, -30, 0, 'Brightness'],
+      [pad, 30, 0, 'Attack'],
+    ] as const) {
+      await test.step(name, async () => {
+        await expect(toggle).toBeVisible()
+        const { x, y, width, height } = (await toggle.boundingBox())!
+        await page.mouse.move(x + width / 2, y + height / 2)
+        await page.mouse.down()
+        await page.mouse.move(x + width / 2 + dx, y + height / 2 + dy)
+        await page.mouse.up()
+
+        await expect(panel.getByLabel(name, { exact: true })).toBeVisible()
+        await expect(panel).toHaveCSS('border-top-width', '0px')
+        await expect(panel.locator(':scope > div')).toHaveCSS('scrollbar-width', 'none')
+        const left = (await title.boundingBox())!
+        const right = (await tempo.boundingBox())!
+        const row = (await panel.boundingBox())!
+        expect(row.x).toBeGreaterThanOrEqual(left.x + left.width)
+        expect(row.x + row.width).toBeLessThanOrEqual(right.x)
+        expect(row.y).toBeLessThan(right.y + right.height)
+        const controls = await panel.locator('button, input').evaluateAll((elements) =>
+          elements.map((element) => {
+            const { y, width, height } = element.getBoundingClientRect()
+            return { centerY: y + height / 2, width, height }
+          }),
+        )
+        expect(new Set(controls.map((control) => control.centerY)).size).toBe(1)
+        if (name === 'Sound' || name === 'Click Mode') {
+          await expect(close).toHaveCount(0)
+          for (const control of controls) {
+            expect(control.height).toBe(height)
+            expect(control.width).toBeGreaterThanOrEqual(width)
+          }
+          // A scrolled edge can land on a fractional CSS pixel.
+          await expect(panel.getByRole('button', { pressed: true })).toBeInViewport({ ratio: 0.99 })
+        } else {
+          await expect(close).toBeInViewport({ ratio: 1 })
+          await expect(panel.locator('label > span').first()).toBeInViewport({ ratio: 1 })
+        }
+        if (name === 'Sound') {
+          await expect(panel.getByText('Reverse piano')).toHaveCSS('white-space', 'nowrap')
+          await panel.hover()
+          await page.mouse.wheel(1000, 0)
+          await expect(panel.getByText('Classic')).toBeInViewport()
+        }
+        if (name === 'Attack') {
+          await panel.hover()
+          await page.mouse.wheel(1000, 0)
+          await expect(panel.getByLabel('Release')).toBeInViewport({ ratio: 1 })
+        }
+
+        if (name === 'Click Mode') await page.keyboard.press('Escape')
+        else if (name === 'Sound') await title.click()
+        else {
+          await expect(close).toBeInViewport({ ratio: 1 })
+          await close.click()
+        }
+        await expect(toggle).toBeVisible()
+      })
+    }
+  })
 }
 
 // Flow: H1

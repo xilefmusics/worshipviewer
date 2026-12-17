@@ -19,7 +19,9 @@ import {
   setBrowserSamplerClickMode,
   setBrowserSamplerMix,
   setBrowserSamplerPad,
+  setBrowserSamplerPadAttack,
   setBrowserSamplerPadBrightness,
+  setBrowserSamplerPadRelease,
   toggleBrowserSampler,
 } from '@/lib/player/browser-sampler'
 import type { BrowserPlaybackSnapshot } from '@/lib/player/browser-sampler'
@@ -62,10 +64,8 @@ export function SongSampleControls({
   const [prepareAttempt, setPrepareAttempt] = useState(0)
   const trackControls = useContext(SongTrackControlContext)
   const sectionTimeline = Boolean(
-    trackControls?.available &&
-    trackControls.ready &&
-    trackControls.hasSections &&
-    trackControls.sectionCountInBeforeStart,
+    trackControls?.outlineReady &&
+    trackControls.hasSections,
   )
   const [trackGuideMode, setTrackGuideMode] = useState<TrackGuideMode>(
     () => trackControls?.available && trackControls.ready ? 'both' : 'guide',
@@ -91,7 +91,13 @@ export function SongSampleControls({
           await invoke('audio_sample_set_output_routes', { routes: readSampleOutputRoutes() })
           if (!active) return
           await invoke('audio_sample_set_song', {
-            request: { songId: song.id, tempo: bpm, time, keyLevel },
+            request: {
+              songId: song.id,
+              tempo: bpm,
+              time,
+              keyLevel,
+              sections: trackControls?.sections ?? [],
+            },
           })
         }
       }
@@ -104,7 +110,17 @@ export function SongSampleControls({
       setNativePreparation({ status: 'failed', reason })
     })
     return () => { active = false }
-  }, [bpm, keyLevel, meterDenominator, meterNumerator, nativeAudio, online, prepareAttempt, song.id])
+  }, [
+    bpm,
+    keyLevel,
+    meterDenominator,
+    meterNumerator,
+    nativeAudio,
+    online,
+    prepareAttempt,
+    song.id,
+    trackControls?.sections,
+  ])
 
   useEffect(() => {
     if (nativeAudio || !online) return
@@ -133,10 +149,20 @@ export function SongSampleControls({
         numerator: Number(meterNumerator),
         denominator: Number(meterDenominator),
         keyLevel,
+        sections: trackControls?.sections ?? [],
       })
     }).catch(() => setError(true))
     return () => { active = false }
-  }, [bpm, keyLevel, meterDenominator, meterNumerator, nativeAudio, online, song.id])
+  }, [
+    bpm,
+    keyLevel,
+    meterDenominator,
+    meterNumerator,
+    nativeAudio,
+    online,
+    song.id,
+    trackControls?.sections,
+  ])
 
   useEffect(() => {
     if (nativeAudio) {
@@ -168,6 +194,26 @@ export function SongSampleControls({
   useEffect(() => {
     if (!online) return
     if (nativeAudio) {
+      void invoke('audio_sample_set_pad_attack', { milliseconds: sampleSettings.attack })
+        .catch(() => setError(true))
+    } else {
+      setBrowserSamplerPadAttack(sampleSettings.attack)
+    }
+  }, [nativeAudio, online, sampleSettings.attack])
+
+  useEffect(() => {
+    if (!online) return
+    if (nativeAudio) {
+      void invoke('audio_sample_set_pad_release', { milliseconds: sampleSettings.release })
+        .catch(() => setError(true))
+    } else {
+      setBrowserSamplerPadRelease(sampleSettings.release)
+    }
+  }, [nativeAudio, online, sampleSettings.release])
+
+  useEffect(() => {
+    if (!online) return
+    if (nativeAudio) {
       void invoke('audio_sample_set_click_mode', { mode: sampleSettings.clickMode })
         .catch(() => setError(true))
     } else {
@@ -195,7 +241,7 @@ export function SongSampleControls({
     setError(false)
     try {
       const startingGuide = channel === 'guide' && !playback.guide
-      const samplerChannel = startingGuide && sectionTimeline && !trackControls?.playing
+      const samplerChannel = startingGuide && sectionTimeline
         ? 'guide_section'
         : channel
       let next: BrowserPlaybackSnapshot
@@ -208,19 +254,6 @@ export function SongSampleControls({
       }
       setPlayback(next)
 
-      if (channel === 'guide' && sectionTimeline && trackControls) {
-        if (startingGuide && !trackControls.playing) {
-          if (!await trackControls.togglePlayback(false)) {
-            const stopped = nativeAudio
-              ? await invoke<BrowserPlaybackSnapshot>('audio_sample_toggle', { channel: 'guide' })
-              : await toggleBrowserSampler('guide')
-            setPlayback(stopped)
-            return false
-          }
-        } else if (!startingGuide && trackControls.playing && !trackControls.audible) {
-          if (!await trackControls.togglePlayback(false)) return false
-        }
-      }
       return true
     } catch {
       setError(true)
@@ -239,20 +272,24 @@ export function SongSampleControls({
     trackControls?.available && !trackControls.ready && !trackControls.error,
   )
   const desiredGuide = trackGuideMode !== 'track'
-  const desiredTrack = trackGuideMode !== 'guide' || sectionTimeline
+  const desiredTrack = trackGuideMode !== 'guide'
   const desiredTrackAudible = trackGuideMode !== 'guide'
   const selectedPlaying = playback.guide === desiredGuide &&
     trackPlaying === desiredTrack &&
     (!desiredTrack || (trackControls?.audible ?? true) === desiredTrackAudible)
   const selectedModeReady = trackGuideMode === 'guide'
-    ? !trackControls?.available || trackControls.ready
+    ? true
     : Boolean(trackControls?.available && trackControls.ready)
 
   const toggleTrackGuide = async () => {
+    if (!nativeAudio && trackGuideMode === 'both' && trackControls) {
+      setError(!await trackControls.togglePlayback(true, true))
+      setPlayback(getBrowserSamplerPlayback())
+      return
+    }
     const shouldPlay = !selectedPlaying
     const wantsGuide = shouldPlay && trackGuideMode !== 'track'
-    // Guide cues need the song's section timeline even when its audio is muted.
-    const wantsTrack = shouldPlay && (trackGuideMode !== 'guide' || sectionTimeline)
+    const wantsTrack = shouldPlay && trackGuideMode !== 'guide'
     const wantsAudibleTrack = shouldPlay && trackGuideMode !== 'guide'
     let guideIsPlaying = playback.guide
     let trackIsPlaying = trackPlaying
@@ -260,7 +297,7 @@ export function SongSampleControls({
 
     const setGuidePlaying = async (enabled: boolean): Promise<boolean> => {
       if (guideIsPlaying === enabled) return true
-      const channel = enabled && (sectionTimeline || (wantsTrack && !trackIsPlaying))
+      const channel = enabled && (sectionTimeline || (trackIsPlaying && trackControls?.sectionCountInBeforeStart))
         ? 'guide_section'
         : 'guide'
       const succeeded = await toggle(channel)
@@ -269,7 +306,16 @@ export function SongSampleControls({
     }
 
     const startingGuide = wantsGuide && !guideIsPlaying
-    if (startingGuide && !await setGuidePlaying(true)) return
+    let startedTrackBeforeGuide = false
+    if (startingGuide && wantsTrack && !trackIsPlaying && trackControls) {
+      if (!await trackControls.togglePlayback(wantsAudibleTrack)) return
+      trackIsPlaying = true
+      startedTrackBeforeGuide = true
+    }
+    if (startingGuide && !await setGuidePlaying(true)) {
+      if (startedTrackBeforeGuide) await trackControls?.togglePlayback(wantsAudibleTrack)
+      return
+    }
     if (!wantsGuide && guideIsPlaying && !await setGuidePlaying(false)) return
 
     if (trackControls && trackIsPlaying && (
@@ -424,6 +470,27 @@ export function SongSampleControls({
           />
           <span className="w-8 text-right tabular-nums">{Math.round(sampleSettings.brightness * 100)}%</span>
         </label>
+        {(['attack', 'release'] as const).map((envelope) => (
+          <label key={envelope} className="grid grid-cols-[auto_1fr_auto] items-center gap-2 text-xs text-[var(--color-muted-foreground)]">
+            <span>{t(`player.audio.${envelope}`)}</span>
+            <input
+              aria-label={t(`player.audio.${envelope}`)}
+              type="range"
+              min={0}
+              max={10000}
+              step={1}
+              value={sampleSettings[envelope]}
+              onChange={(event) => updateSampleSettings({
+                ...sampleSettings,
+                [envelope]: Number(event.currentTarget.value),
+              })}
+              className="w-full accent-[var(--color-primary)]"
+            />
+            <span className="w-8 text-right tabular-nums">
+              {(sampleSettings[envelope] / 1000).toFixed(1)}s
+            </span>
+          </label>
+        ))}
         {sectionButton('pad', labels.pad)}
       </section>
 

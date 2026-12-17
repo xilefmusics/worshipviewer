@@ -1,16 +1,72 @@
-import { createContext } from 'react'
+import { createContext, useSyncExternalStore } from 'react'
+import type { SamplerTrackSection } from '@/lib/player/song-track-sections'
 
 export type SongTrackControlContextValue = {
   available: boolean
+  outlineReady: boolean
   hasSections: boolean
+  sections: SamplerTrackSection[]
   ready: boolean
   playing: boolean
   error: boolean
   audible: boolean
   volume: number
   sectionCountInBeforeStart: boolean
-  togglePlayback: (audible?: boolean) => Promise<boolean>
+  togglePlayback: (audible?: boolean, linked?: boolean) => Promise<boolean>
   changeVolume: (nextVolume: number) => void
+}
+
+type SongTrackControlRegistration = {
+  update: (value: SongTrackControlContextValue) => void
+  unregister: () => void
+}
+
+let activeSongTrackControl: SongTrackControlContextValue | null = null
+let activeSongTrackControlId: symbol | null = null
+const songTrackControlListeners = new Set<() => void>()
+
+function emitSongTrackControlChange() {
+  for (const listener of songTrackControlListeners) listener()
+}
+
+export function registerSongTrackControl(): SongTrackControlRegistration {
+  const id = Symbol('song-track-control')
+  activeSongTrackControlId = id
+  activeSongTrackControl = null
+  emitSongTrackControlChange()
+
+  return {
+    update(value) {
+      if (activeSongTrackControlId === id && activeSongTrackControl !== value) {
+        activeSongTrackControl = value
+        emitSongTrackControlChange()
+      }
+    },
+    unregister() {
+      if (activeSongTrackControlId === id) {
+        activeSongTrackControlId = null
+        activeSongTrackControl = null
+        emitSongTrackControlChange()
+      }
+    },
+  }
+}
+
+function subscribeToSongTrackControl(listener: () => void) {
+  songTrackControlListeners.add(listener)
+  return () => songTrackControlListeners.delete(listener)
+}
+
+function getActiveSongTrackControl() {
+  return activeSongTrackControl
+}
+
+export function useActiveSongTrackControl() {
+  return useSyncExternalStore(
+    subscribeToSongTrackControl,
+    getActiveSongTrackControl,
+    getActiveSongTrackControl,
+  )
 }
 
 let pendingSongTrackSwitch: Promise<void> | null = null

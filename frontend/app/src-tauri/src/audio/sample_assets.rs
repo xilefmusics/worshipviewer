@@ -7,7 +7,7 @@ use std::{
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use reqwest::{Client, header, redirect::Policy};
-use samplerlib::sampler::{PadConfig, PadSampleBank};
+use samplerlib::sampler::{LoopCrossfade, MusicalKey, PadConfig};
 use tauri::{Manager, WebviewWindow, async_runtime::spawn_blocking};
 
 use super::cookie_applies_to_url_for_host;
@@ -15,27 +15,34 @@ const CACHE_DIRECTORY: &str = "audio-samples/v4";
 pub(super) const CLICK_ASSETS: [(&str, &str); 2] =
     [("hard", "click_hard.wav"), ("soft", "click_soft.wav")];
 
-pub(super) fn pad_configs(directory: &Path) -> impl ExactSizeIterator<Item = PadConfig> {
-    let filenames = [
-        "tonic_01_warm.wav",
-        "tonic_02_bright.wav",
-        "tonic_03_dark.wav",
-        "tonic_04_choir.wav",
-        "tonic_05_organ.wav",
-        "tonic_06_guitar.wav",
-        "tonic_07_strings.wav",
-        "tonic_08_pure.wav",
-        "tonic_09_evolving.wav",
-        "tonic_10_rev_piano.wav",
-        "tonic_11_simple.wav",
-        "tonic_12_classic.wav",
-    ];
-    PadSampleBank::bundled_configs(directory)
-        .zip(filenames)
-        .map(move |(mut config, filename)| {
-            config.path = directory.join(filename);
-            config
-        })
+pub(super) fn pad_configs(
+    directory: &Path,
+) -> impl ExactSizeIterator<Item = (PadConfig, PathBuf)> + '_ {
+    [
+        ("warm", "tonic_01_warm.wav"),
+        ("bright", "tonic_02_bright.wav"),
+        ("dark", "tonic_03_dark.wav"),
+        ("choir", "tonic_04_choir.wav"),
+        ("organ", "tonic_05_organ.wav"),
+        ("guitar", "tonic_06_guitar.wav"),
+        ("strings", "tonic_07_strings.wav"),
+        ("pure", "tonic_08_pure.wav"),
+        ("evolving", "tonic_09_evolving.wav"),
+        ("reverse-piano", "tonic_10_rev_piano.wav"),
+        ("simple", "tonic_11_simple.wav"),
+        ("classic", "tonic_12_classic.wav"),
+    ]
+    .into_iter()
+    .map(move |(id, filename)| {
+        let config = PadConfig {
+            id: id.into(),
+            key: MusicalKey::FSharp,
+            loop_crossfade_frames: 54_384,
+            crossfade: LoopCrossfade::EqualPower,
+            gain_db: if id == "warm" { 7.0 } else { 0.0 },
+        };
+        (config, directory.join(filename))
+    })
 }
 
 #[derive(Clone)]
@@ -86,7 +93,7 @@ fn sample_assets() -> impl Iterator<Item = SampleAsset> {
         }))
         .chain(
             pad_configs(Path::new("pad"))
-                .map(|config| sample_asset("pad", &config.id, config.path)),
+                .map(|(config, path)| sample_asset("pad", &config.id, path)),
         )
 }
 

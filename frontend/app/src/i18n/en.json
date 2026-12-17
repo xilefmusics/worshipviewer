@@ -315,6 +315,7 @@
       "start": "Start",
       "stop": "Stop",
       "volume": "Volume",
+      "mainMenu": "Main menu",
       "clickMode": "Mode",
       "clickModes": {
         "soft": "Soft",
@@ -323,6 +324,8 @@
       },
       "pad": "Pad",
       "brightness": "Brightness",
+      "attack": "Attack",
+      "release": "Release",
       "padSound": "Sound",
       "padOptions": {
         "warm": "Warm",
@@ -339,6 +342,9 @@
         "classic": "Classic"
       },
       "trackGuide": "Track / guide",
+      "guideTrackLink": "Guide and track",
+      "linkGuideTrack": "Link guide and track",
+      "unlinkGuideTrack": "Unlink guide and track",
       "mode": "Track and guide playback mode",
       "modeLabel": "Mode",
       "modeOptions": {
@@ -356,8 +362,16 @@
     "samples": {
       "clickStart": "Start click",
       "clickStop": "Stop click",
+      "clickGestureHint": "Tap to toggle click. Swipe or scroll up or down to open click modes and volume. In the carousel, swipe or scroll up or down to cycle settings or return to the controls. Tap outside or press Escape to close.",
+      "trackStart": "Start track",
+      "trackStop": "Stop track",
+      "trackGestureHint": "Tap to toggle the track. Swipe or scroll up or down to open track volume and guide-track linking. In the carousel, swipe or scroll up or down to cycle settings or return to the controls. Tap outside or press Escape to close.",
+      "padGestureHint": "Tap to toggle pad. Swipe or scroll up or down to open sounds, volume, brightness, and attack/release settings. In the carousel, swipe or scroll up or down to cycle settings or return to the controls. Tap outside or press Escape to close.",
       "guideStart": "Start guide",
       "guideStop": "Stop guide",
+      "guideGestureHint": "Tap to toggle the guide. Swipe or scroll up or down to open guide volume and guide-track linking. In the carousel, swipe or scroll up or down to cycle settings or return to the controls. Tap outside or press Escape to close.",
+      "guideTrackLinked": "Guide and track are linked.",
+      "guideTrackUnlinked": "Guide and track are not linked.",
       "padStart": "Start pad",
       "padStop": "Stop pad",
       "preparing": "Preparing audio…",
@@ -433,6 +447,8 @@
       "title": "Change tempo",
       "current": "Tempo: {{bpm}} BPM, change",
       "inputLabel": "BPM",
+      "defaultLabel": "Default",
+      "songDefault": "Song default: {{bpm}} BPM",
       "apply": "Apply",
       "resetToSongDefault": "Use song default"
     },
