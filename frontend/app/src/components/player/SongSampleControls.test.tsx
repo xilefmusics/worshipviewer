@@ -30,10 +30,14 @@ describe('SongSampleControls in Tauri', () => {
   it.each([false, true])('waits for the shared native preparation before enabling click (sectioned=%s)', async (sectioned) => {
     let finishPreparation!: () => void
     const pending = new Promise<void>((resolve) => { finishPreparation = resolve })
+    let playback = stopped
     invoke.mockImplementation(async (command: string) => {
       if (command === 'audio_sample_prepare') return pending
-      if (command === 'audio_sample_state') return stopped
-      if (command === 'audio_sample_toggle') return { ...stopped, click: true }
+      if (command === 'audio_sample_state') return playback
+      if (command === 'audio_sample_toggle') {
+        playback = { ...playback, click: !playback.click }
+        return playback
+      }
     })
     const startup = prepareNativeSampler()
     render(<SongSampleControls song={song} sectioned={sectioned} />)
