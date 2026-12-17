@@ -309,9 +309,7 @@ impl BrowserSampler {
                     .get(track_id)
                     .copied()
                     .ok_or_else(|| JsValue::from_str("Song track is not registered"))?;
-                self.controller
-                    .set_track(Some(track_id.to_owned()))
-                    .map_err(js_error)?;
+                self.select_track(Some(track_id.to_owned()))?;
                 self.controller.start_guide().map_err(js_error)?;
                 self.controller
                     .set_muted(MixerChannel::Track, false)
@@ -342,7 +340,7 @@ impl BrowserSampler {
         self.controller
             .set_muted(MixerChannel::Track, true)
             .map_err(js_error)?;
-        self.controller.set_track(None).map_err(js_error)?;
+        self.select_track(None)?;
         if !self.any_transport_channel_except_track()? {
             self.controller.pause().map_err(js_error)?;
         }
@@ -400,7 +398,7 @@ impl BrowserSampler {
     pub fn shutdown(&mut self) -> Result<(), JsValue> {
         self.controller.stop_guide().map_err(js_error)?;
         self.controller.stop_pad().map_err(js_error)?;
-        self.controller.set_track(None).map_err(js_error)?;
+        self.select_track(None)?;
         self.controller
             .set_muted(MixerChannel::Click, true)
             .map_err(js_error)?;
@@ -460,7 +458,7 @@ impl BrowserSampler {
         if self.controller.guide_enabled().map_err(js_error)? {
             self.controller.stop_guide().map_err(js_error)?;
             if !self.track_active {
-                self.controller.set_track(None).map_err(js_error)?;
+                self.select_track(None)?;
                 self.guide_timeline_selected = false;
             }
         } else {
@@ -520,6 +518,15 @@ impl BrowserSampler {
         Ok(())
     }
 
+    fn select_track(&self, track: Option<String>) -> Result<(), JsValue> {
+        // Click and pad can run before any track is registered. Samplerlib
+        // rejects even clearing the selection when the track bank is empty.
+        if track.is_none() && self.tracks.is_empty() {
+            return Ok(());
+        }
+        self.controller.set_track(track).map_err(js_error)
+    }
+
     fn select_guide_timeline(&mut self) -> Result<(), JsValue> {
         // Let TrackPlayer supply the same section and count-in status used by a real track.
         if self.guide_timeline_track.is_none() {
@@ -555,9 +562,7 @@ impl BrowserSampler {
             .set_muted(MixerChannel::Track, true)
             .map_err(js_error)?;
         if !self.guide_timeline_selected {
-            self.controller
-                .set_track(self.guide_timeline_track.clone())
-                .map_err(js_error)?;
+            self.select_track(self.guide_timeline_track.clone())?;
             self.guide_timeline_selected = self.guide_timeline_track.is_some();
         }
         Ok(())
@@ -582,7 +587,7 @@ impl BrowserSampler {
             if self.any_transport_channel_except_track()? {
                 self.controller.toggle_track().map_err(js_error)?;
             } else {
-                self.controller.set_track(None).map_err(js_error)?;
+                self.select_track(None)?;
                 self.controller.pause().map_err(js_error)?;
             }
             self.track_active = false;
