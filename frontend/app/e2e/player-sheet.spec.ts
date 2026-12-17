@@ -20,6 +20,15 @@ async function openPlayer(page: import('@playwright/test').Page, seed: import('.
   return { coll, song }
 }
 
+test('opening player settings with only the click running', async ({ page, seed }) => {
+  await openPlayer(page, seed, uniqueToken('click-settings'))
+  await page.getByRole('button', { name: 'Start click' }).click()
+  await expect(page.getByRole('button', { name: 'Stop click' })).toBeVisible()
+  await page.locator('body').click({ position: { x: 640, y: 400 } })
+  await page.getByRole('link', { name: 'Player settings' }).click()
+  await expect(page.locator('#settings-panel-player')).toBeVisible()
+})
+
 for (const viewportWidth of [959, 375, 320]) {
   test(`sheet audio controls stay in one row at ${viewportWidth}px`, async ({ page, seed }) => {
     const token = uniqueToken('audio')
