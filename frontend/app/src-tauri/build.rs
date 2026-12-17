@@ -14,6 +14,8 @@ fn main() {
                     "audio_sample_set_mix",
                     "audio_sample_set_pad",
                     "audio_sample_set_pad_brightness",
+                    "audio_sample_set_pad_attack",
+                    "audio_sample_set_pad_release",
                     "audio_sample_set_click_mode",
                     "audio_sample_load_song_track",
                     "audio_sample_toggle",

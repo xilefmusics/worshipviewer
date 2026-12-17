@@ -9,7 +9,10 @@ import { toast } from 'sonner'
 import { setSongLikeStatus } from '@/api/songs-like'
 import { BlobSlide } from '@/components/player/BlobSlide'
 import { ChordsSlide } from '@/components/player/ChordsSlide'
-import { ChordsThreeColumnSlide } from '@/components/player/ChordsThreeColumnSlide'
+import {
+  ChordsThreeColumnSlide,
+  type PlayerKeyChooserControls,
+} from '@/components/player/ChordsThreeColumnSlide'
 import { PlayerSnapViewport, type PlayerSnapHandle } from '@/components/player/PlayerSnapViewport'
 import { PlayerBookSpread } from '@/components/player/PlayerBookSpread'
 import { PlayerLikeHeartBurst } from '@/components/player/PlayerLikeHeartBurst'
@@ -229,7 +232,7 @@ function viewportPointerZone(clientX: number, rect: DOMRect): ViewportPointerZon
 function isInteractiveTarget(target: EventTarget | null): boolean {
   return Boolean(
     target instanceof Element &&
-      target.closest('button, a, input, textarea, select, [role="button"], [role="link"]'),
+      target.closest('button, a, input, textarea, select, [role="button"], [role="link"], [data-player-audio-panel-open]'),
   )
 }
 
@@ -263,6 +266,7 @@ type ResolvedBookChordsProps = {
   capoFret?: number | null
   showTransposeControls?: boolean
   transposeOffset?: number | null
+  keyChooser?: PlayerKeyChooserControls
   languageIndex: number | null
   chordFormat: ChordFormatPreference
   sheetOrientation: Orientation
@@ -279,6 +283,8 @@ type ResolvedBookChordsProps = {
   overflowStyle?: PlayerOverflowStyle
   expandSections?: boolean
   fontScale?: number
+  tempoBpm?: number
+  onTempoChange?: (bpm: number) => void
   focusSectionIndex?: number
   onSectionChange?: (sectionIndex: number) => void
 }
@@ -292,6 +298,7 @@ export function ResolvedBookChords({
   capoFret = null,
   showTransposeControls = false,
   transposeOffset = null,
+  keyChooser,
   languageIndex,
   chordFormat,
   sheetOrientation,
@@ -308,6 +315,8 @@ export function ResolvedBookChords({
   overflowStyle,
   expandSections,
   fontScale = 1,
+  tempoBpm,
+  onTempoChange,
   focusSectionIndex,
   onSectionChange,
 }: ResolvedBookChordsProps) {
@@ -335,6 +344,7 @@ export function ResolvedBookChords({
         capoFret={capoFret}
         showTransposeControls={showTransposeControls}
         transposeOffset={transposeOffset}
+        keyChooser={keyChooser}
         languageIndex={languageIndex}
         nextSong={nextSong}
         nextFlow={nextFlow}
@@ -350,6 +360,8 @@ export function ResolvedBookChords({
         expandSections={expandSections}
         fillParent={fillParent}
         fontScale={fontScale}
+        tempoBpm={tempoBpm}
+        onTempoChange={onTempoChange}
       />
     )
   }
@@ -1160,6 +1172,7 @@ export function PlayerBook({
     const nextFlow = nextItem?.type === 'chords' ? nextItem.flow : undefined
     const keySelection = keySelectionForItem(item, itemIndex)
     const keyState = keyStateForItem(item, itemIndex)
+    const songTempo = normalizedTempoBpm(item.song.data.tempo)
     const roomSelection = sharedSelection?.song === itemIndex ? sharedSelection : null
     const reportRoomSlide = onSharedSelectionChange
       ? (slide: number) => publishSharedSelection({ index: itemIndex, pageOffset: slide }, false)
@@ -1167,6 +1180,46 @@ export function PlayerBook({
     const nextKeySelection =
       nextItem?.type === 'chords' ? keySelectionForItem(nextItem, itemIndex + 1) : null
     const nextKeyState = nextItem?.type === 'chords' ? keyStateForItem(nextItem, itemIndex + 1) : null
+    const keyChooser: PlayerKeyChooserControls | undefined = itemIndex === nav.index
+      ? {
+          baseKey: keySelection.baseKey,
+          transposeOptions,
+          capoShapeKey: keyState.capoShapeKey,
+          canResetCapo: localCapoShape != null,
+          capoShapeOptions: capoShapeOptions.map((key) => ({
+            key,
+            fret: capoFretForKeys(keyState.soundingKey, key) ?? 0,
+          })),
+          onSelectKey: (key) => {
+            if (key == null) {
+              setViewState((state) => clearPlayerKeyForItem(state, itemIndex))
+              return
+            }
+            const nextTransposeOffset = transposeOffsetForSelectedKeyChange(
+              showTransposeControls,
+              keySelection.transposeOffset,
+              keySelection.soundingKey,
+              key,
+            )
+            setViewState((state) =>
+              setTransposeOffsetForItem(
+                setPlayerKeyForItem(state, itemIndex, key),
+                itemIndex,
+                nextTransposeOffset,
+              ),
+            )
+          },
+          onSelectTransposeOffset: (offset) => {
+            setViewState((state) => setTransposeOffsetForItem(state, itemIndex, offset))
+          },
+          onResetCapo: () => {
+            setViewState((state) => clearCapoForItem(state, itemIndex))
+          },
+          onSelectCapoShape: (key) => {
+            setViewState((state) => setCapoForItem(state, itemIndex, key as (typeof MUSICAL_KEYS)[number]))
+          },
+        }
+      : undefined
     return (
       <ResolvedBookChords
         song={item.song}
@@ -1177,6 +1230,7 @@ export function PlayerBook({
         capoFret={keyState.capoFret}
         showTransposeControls={showTransposeControls}
         transposeOffset={keySelection.transposeOffset}
+        keyChooser={keyChooser}
         languageIndex={renderLanguageIndexForItem(item, itemIndex)}
         chordFormat={chordFormat}
         sheetOrientation={sheetOrientation}
@@ -1195,6 +1249,10 @@ export function PlayerBook({
         overflowStyle={layoutPreference.overflowStyle}
         expandSections={layoutPreference.expandSections}
         fontScale={chordSongFontScale}
+        tempoBpm={viewState.tempoByItem?.[itemIndex] ?? songTempo ?? undefined}
+        onTempoChange={(bpm) => {
+          setViewState((state) => setTempoForItem(state, itemIndex, bpm))
+        }}
         focusSectionIndex={roomSelection?.section}
         onSectionChange={reportRoomSlide}
       />
@@ -1719,7 +1777,11 @@ export function PlayerBook({
                         </PopoverContent>
                       </PopoverRoot>
                     ) : null}
-                    <div ref={setSongTrackControlSlot} className="contents" />
+                    <div
+                      ref={setSongTrackControlSlot}
+                      className="contents"
+                      hidden={freeColumnCount != null}
+                    />
                     <PopoverRoot open={keyPopoverOpen} onOpenChange={setKeyPopoverOpen}>
                       <PopoverTrigger asChild>
                         <Button
@@ -1727,6 +1789,7 @@ export function PlayerBook({
                           variant="outline"
                           size="icon"
                           className={playerHeaderIconButtonClass}
+                          hidden={freeColumnCount != null}
                           aria-label={t('player.key.current', {
                             key: selectedKey ?? t('player.transpose.default'),
                           })}
@@ -1896,6 +1959,7 @@ export function PlayerBook({
                           variant="outline"
                           size="icon"
                           className={playerHeaderIconButtonClass}
+                          hidden={freeColumnCount != null}
                           aria-label={t('player.tempo.current', { bpm: currentTempo })}
                           data-testid="player-tempo-control"
                         >

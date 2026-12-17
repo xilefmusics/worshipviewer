@@ -22,12 +22,20 @@ export const PAD_PRESET_IDS = [
 
 export type PadPresetId = (typeof PAD_PRESET_IDS)[number]
 export type ClickMode = 'soft' | 'hard' | 'weighted'
-export type AudioSampleSettings = { pad: PadPresetId; clickMode: ClickMode; brightness: number }
+export type AudioSampleSettings = {
+  pad: PadPresetId
+  clickMode: ClickMode
+  brightness: number
+  attack: number
+  release: number
+}
 
 export const DEFAULT_AUDIO_SAMPLE_SETTINGS: AudioSampleSettings = {
   pad: 'warm',
   clickMode: 'weighted',
   brightness: 0.5,
+  attack: 5039,
+  release: 5039,
 }
 
 export function readAudioSampleSettings(): AudioSampleSettings {
@@ -43,6 +51,8 @@ export function readAudioSampleSettings(): AudioSampleSettings {
       brightness: isBrightness(value.brightness)
         ? value.brightness
         : DEFAULT_AUDIO_SAMPLE_SETTINGS.brightness,
+      attack: isEnvelope(value.attack) ? value.attack : DEFAULT_AUDIO_SAMPLE_SETTINGS.attack,
+      release: isEnvelope(value.release) ? value.release : DEFAULT_AUDIO_SAMPLE_SETTINGS.release,
     }
   } catch {
     return DEFAULT_AUDIO_SAMPLE_SETTINGS
@@ -89,4 +99,8 @@ function isClickMode(value: unknown): value is ClickMode {
 
 function isBrightness(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1
+}
+
+function isEnvelope(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 10000
 }

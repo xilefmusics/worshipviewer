@@ -350,6 +350,8 @@ pub fn run() {
             audio::audio_sample_set_mix,
             audio::audio_sample_set_pad,
             audio::audio_sample_set_pad_brightness,
+            audio::audio_sample_set_pad_attack,
+            audio::audio_sample_set_pad_release,
             audio::audio_sample_set_click_mode,
             audio::audio_sample_load_song_track,
             audio::audio_sample_toggle,

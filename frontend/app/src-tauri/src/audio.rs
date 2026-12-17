@@ -120,8 +120,14 @@ impl AudioManager {
             .lock()
             .map_err(|error| error.to_string())?
             .startup_frames();
+        let event_window = window.clone();
         let runtime = spawn_blocking(move || {
-            sample_sampler::SamplerRuntime::new(&cache, &initial_routes, buffer_frames)
+            sample_sampler::SamplerRuntime::new(
+                &cache,
+                &initial_routes,
+                buffer_frames,
+                event_window,
+            )
         })
         .await
         .map_err(|error| error.to_string())??;
@@ -457,6 +463,34 @@ pub fn audio_sample_set_pad_brightness(
 }
 
 #[tauri::command]
+pub fn audio_sample_set_pad_attack(
+    window: WebviewWindow,
+    state: tauri::State<'_, AudioManager>,
+    milliseconds: f32,
+) -> Result<(), String> {
+    authorize(&window)?;
+    state
+        .sampler
+        .lock()
+        .map_err(|error| error.to_string())?
+        .set_pad_attack(milliseconds)
+}
+
+#[tauri::command]
+pub fn audio_sample_set_pad_release(
+    window: WebviewWindow,
+    state: tauri::State<'_, AudioManager>,
+    milliseconds: f32,
+) -> Result<(), String> {
+    authorize(&window)?;
+    state
+        .sampler
+        .lock()
+        .map_err(|error| error.to_string())?
+        .set_pad_release(milliseconds)
+}
+
+#[tauri::command]
 pub fn audio_sample_set_click_mode(
     window: WebviewWindow,
     state: tauri::State<'_, AudioManager>,
@@ -559,14 +593,14 @@ pub async fn audio_sample_load_song_track(
         .lock()
         .map_err(|error| error.to_string())?
         .has_song_track(&request);
-    let (request, bank) = if is_loaded {
+    let (request, track) = if is_loaded {
         (request, None)
     } else {
         let path = download_song_track(&window, &request.song_id).await?;
         spawn_blocking(move || {
-            let result = request.load_bank(&path);
+            let result = request.load_track(&path);
             let _ = fs::remove_file(path);
-            result.map(|bank| (request, Some(bank)))
+            result.map(|track| (request, Some(track)))
         })
         .await
         .map_err(|error| error.to_string())??
@@ -575,7 +609,7 @@ pub async fn audio_sample_load_song_track(
         .sampler
         .lock()
         .map_err(|error| error.to_string())?
-        .load_song_track(request, bank)
+        .load_song_track(request, track)
 }
 
 #[tauri::command]

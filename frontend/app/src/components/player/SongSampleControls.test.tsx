@@ -40,7 +40,7 @@ describe('SongSampleControls in Tauri', () => {
 
     await waitFor(() => expect(invoke).toHaveBeenCalledWith(
       'audio_sample_set_song',
-      { request: { songId: 'song-1', tempo: 90, time: [6, 8], keyLevel: 0 } },
+      { request: { songId: 'song-1', tempo: 90, time: [6, 8], keyLevel: 0, sections: [] } },
     ))
     expect(screen.getByRole('status')).toHaveTextContent('player.samples.preparing')
     expect(screen.getByRole('button', { name: 'player.samples.clickStart' })).toBeDisabled()
@@ -78,7 +78,7 @@ describe('SongSampleControls in Tauri', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'player.samples.clickStart' })).toBeEnabled())
   })
 
-  it('runs the section timeline silently in guide-only mode', async () => {
+  it('uses the guide-only section timeline without loading the backing track', async () => {
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
       configurable: true,
       value: vi.fn(),
@@ -86,7 +86,9 @@ describe('SongSampleControls in Tauri', () => {
     const toggleTrack = vi.fn(async () => true)
     const trackControls: SongTrackControlContextValue = {
       available: true,
+      outlineReady: true,
       hasSections: true,
+      sections: [{ name: 'Verse', bars: 2 }],
       ready: true,
       playing: false,
       error: false,
@@ -113,14 +115,19 @@ describe('SongSampleControls in Tauri', () => {
       'audio_sample_toggle',
       { channel: 'guide_section' },
     ))
-    expect(toggleTrack).toHaveBeenCalledWith(false)
+    expect(invoke).toHaveBeenCalledWith('audio_sample_set_song', {
+      request: expect.objectContaining({ sections: trackControls.sections }),
+    })
+    expect(toggleTrack).not.toHaveBeenCalled()
   })
 
   it('lets a track without sections supply the count-in when starting with guide', async () => {
     const toggleTrack = vi.fn(async () => true)
     const trackControls: SongTrackControlContextValue = {
       available: true,
+      outlineReady: true,
       hasSections: false,
+      sections: [],
       ready: true,
       playing: false,
       error: false,
@@ -145,11 +152,13 @@ describe('SongSampleControls in Tauri', () => {
     expect(invoke).not.toHaveBeenCalledWith('audio_sample_toggle', { channel: 'guide' })
   })
 
-  it('starts the available section timeline silently from the guide sample button', async () => {
+  it('starts the dedicated section timeline from the guide sample button', async () => {
     const toggleTrack = vi.fn(async () => true)
     const trackControls: SongTrackControlContextValue = {
       available: true,
+      outlineReady: true,
       hasSections: true,
+      sections: [{ name: 'Verse', bars: 2 }],
       ready: true,
       playing: false,
       error: false,
@@ -173,6 +182,9 @@ describe('SongSampleControls in Tauri', () => {
       'audio_sample_toggle',
       { channel: 'guide_section' },
     ))
-    expect(toggleTrack).toHaveBeenCalledWith(false)
+    expect(invoke).toHaveBeenCalledWith('audio_sample_set_song', {
+      request: expect.objectContaining({ sections: trackControls.sections }),
+    })
+    expect(toggleTrack).not.toHaveBeenCalled()
   })
 })

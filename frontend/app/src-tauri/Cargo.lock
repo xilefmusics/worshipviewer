@@ -3960,9 +3960,9 @@ dependencies = [
 
 [[package]]
 name = "samplerlib"
-version = "0.1.1"
+version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "55a61b313cb5a4588b680d64c0a723d98ef6d7be67036225d9f46f369fc05d53"
+checksum = "958bce26f62424a52c1c8a18aad4811cb08ce3dd13afad68ece64096f9c75f0c"
 dependencies = [
  "cpal",
  "ogg",
@@ -3973,6 +3973,13 @@ dependencies = [
  "signalsmith-stretch",
  "symphonia",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "samplerlib-guide-timeline"
+version = "0.1.0"
+dependencies = [
+ "samplerlib",
 ]
 
 [[package]]
@@ -6449,6 +6456,7 @@ dependencies = [
  "ring",
  "rubato",
  "samplerlib",
+ "samplerlib-guide-timeline",
  "serde",
  "serde_json",
  "symphonia",

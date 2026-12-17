@@ -1,10 +1,23 @@
 import type { components } from '@/api/schema'
 import { invoke, isTauri } from '@tauri-apps/api/core'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { listen } from '@tauri-apps/api/event'
+import { motion, useReducedMotion } from 'motion/react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { useAudioCarouselGestures } from './useAudioCarouselGestures'
 import { Button } from '@/components/ui/button'
+import { useGuideTrackLinkPreference } from '@/hooks/useGuideTrackLinkPreference'
 import { useHideChordsPreference } from '@/hooks/useHideChordsPreference'
+import { useActiveSongTrackControl } from '@/components/player/song-track-control-context'
 import { observeElementResize } from '@/lib/browser-apis'
 import { layoutChordSpacing } from '@/lib/player/chord-html-spacing'
 import {
@@ -25,9 +38,26 @@ import { getChordEngine } from '@/lib/chord-engine'
 import type { ChordSongData, SongFlowItem, SongOutlineItem } from '@/ports/chord-engine'
 import type { PlayerOverflowStyle } from '@/lib/player/effective-scroll-type'
 import { formatPlayedKeyOffset } from '@/lib/player/transpose-key'
+import { MUSICAL_KEYS } from '@/lib/setlist-editor-constants'
+import { useAudioMixSettings } from '@/lib/player/audio-mix-settings'
+import {
+  PAD_PRESET_IDS,
+  padPresetIndex,
+  useAudioSampleSettings,
+  type ClickMode,
+} from '@/lib/player/audio-sample-settings'
 import {
   getBrowserSamplerPlayback,
   jumpBrowserSamplerToSection,
+  prepareBrowserSampler,
+  setBrowserSamplerPad,
+  setBrowserSamplerPadAttack,
+  setBrowserSamplerPadBrightness,
+  setBrowserSamplerPadRelease,
+  setBrowserSamplerClickMode,
+  subscribeBrowserSamplerSections,
+  setBrowserSamplerMix,
+  toggleBrowserSampler,
   type BrowserPlaybackSnapshot,
 } from '@/lib/player/browser-sampler'
 import { samplerSectionEntriesFromOutline } from '@/lib/player/song-track-sections'
@@ -104,6 +134,18 @@ function previousContentSectionIndex(
   return -1
 }
 
+export type PlayerKeyChooserControls = {
+  baseKey: string | null
+  transposeOptions: readonly { offset: number; key: string }[]
+  capoShapeKey: string | null
+  canResetCapo: boolean
+  capoShapeOptions: readonly { key: string; fret: number }[]
+  onSelectKey: (key: string | null) => void
+  onSelectTransposeOffset: (offset: number) => void
+  onResetCapo: () => void
+  onSelectCapoShape: (key: string) => void
+}
+
 type ChordsThreeColumnSlideProps = {
   song: Song
   flow?: readonly SongFlowItem[] | null
@@ -113,6 +155,7 @@ type ChordsThreeColumnSlideProps = {
   capoFret?: number | null
   showTransposeControls?: boolean
   transposeOffset?: number | null
+  keyChooser?: PlayerKeyChooserControls
   languageIndex?: number | null
   nextSong?: Song | null
   nextFlow?: readonly SongFlowItem[] | null
@@ -128,10 +171,80 @@ type ChordsThreeColumnSlideProps = {
   expandSections?: boolean
   fillParent?: boolean
   fontScale?: number
+  tempoBpm?: number
+  onTempoChange?: (bpm: number) => void
 }
 
 const COLUMN_GAP_PX = 24 // 1.5rem — keep in sync with player-chords-three-column.css
 const CONTENT_HOST_SELECTOR = '.player-chords-three-column__content'
+
+type AudioControlView =
+  | 'root'
+  | 'key-selection'
+  | 'capo-selection'
+  | 'transpose-selection'
+  | 'click-modes'
+  | 'click-volume'
+  | 'pad-sounds'
+  | 'pad-volume'
+  | 'guide-track-link'
+  | 'guide-volume'
+  | 'track-volume'
+  | 'pad-brightness'
+  | 'pad-envelope'
+  | 'tempo-bpm'
+type AudioControlPageView = Exclude<AudioControlView, 'root'>
+
+type AudioControlGroup = 'click' | 'pad' | 'guide' | 'track' | 'key' | 'tempo'
+type VolumeToggleChannel = 'guide' | 'track'
+
+type AudioPanelDirection = 'up' | 'down'
+
+const AUDIO_CONTROL_VIEWS: Record<AudioControlGroup, readonly AudioControlView[]> = {
+  click: ['click-volume', 'click-modes', 'root'],
+  pad: ['pad-volume', 'pad-sounds', 'pad-brightness', 'pad-envelope', 'root'],
+  guide: ['guide-volume', 'guide-track-link', 'root'],
+  track: ['track-volume', 'guide-track-link', 'root'],
+  key: ['key-selection', 'capo-selection', 'root'],
+  tempo: ['tempo-bpm', 'root'],
+}
+
+function audioPanelOffsets(direction: AudioPanelDirection) {
+  switch (direction) {
+    case 'up':
+      return { enter: { x: 0, y: '100%' }, exit: { x: 0, y: '-100%' } }
+    case 'down':
+      return { enter: { x: 0, y: '-100%' }, exit: { x: 0, y: '100%' } }
+  }
+}
+
+function revealSelectedAudioOption(button: HTMLButtonElement | null) {
+  const scroller = button?.parentElement
+  if (!button || !scroller) return
+  const buttonRect = button.getBoundingClientRect()
+  const scrollerRect = scroller.getBoundingClientRect()
+  if (buttonRect.left < scrollerRect.left) {
+    scroller.scrollLeft += buttonRect.left - scrollerRect.left
+  } else if (buttonRect.right > scrollerRect.right) {
+    scroller.scrollLeft += buttonRect.right - scrollerRect.right
+  }
+}
+
+function centerSelectedKeyOption(button: HTMLButtonElement | null) {
+  const scroller = button?.parentElement
+  if (!button || !scroller) return
+  const buttonRect = button.getBoundingClientRect()
+  const scrollerRect = scroller.getBoundingClientRect()
+  const centeredScrollLeft =
+    scroller.scrollLeft +
+    buttonRect.left +
+    buttonRect.width / 2 -
+    (scrollerRect.left + scroller.clientWidth / 2)
+  scroller.scrollLeft = Math.max(
+    0,
+    Math.min(scroller.scrollWidth - scroller.clientWidth, centeredScrollLeft),
+  )
+}
 
 function escapeHtml(text: string): string {
   return text
@@ -177,6 +290,7 @@ function songMetaLines(
   capoFret: number | null | undefined,
   transposeOffset: number | null | undefined,
   labels: SongMetaLabels,
+  tempoOverride?: number,
 ): SongMetaLines {
   const key = selectedKey ?? soundingKey ?? displayKey
   const keyLine = key
@@ -186,7 +300,7 @@ function songMetaLines(
         ? `${labels.keyPrefix} ${key} · ${labels.capoLabel} ${capoFret}`
       : `${labels.keyPrefix} ${key}`
     : null
-  const tempo = songData.tempo
+  const tempo = tempoOverride ?? songData.tempo
   const time = songData.time
   const tempoNum = typeof tempo === 'number' && Number.isFinite(tempo) ? tempo : null
   const timePair =
@@ -566,6 +680,7 @@ export function ChordsThreeColumnSlide({
   capoFret = null,
   showTransposeControls = false,
   transposeOffset = null,
+  keyChooser,
   languageIndex,
   nextSong,
   nextFlow,
@@ -581,10 +696,17 @@ export function ChordsThreeColumnSlide({
   expandSections = false,
   fillParent = false,
   fontScale = 1,
+  tempoBpm,
+  onTempoChange,
 }: ChordsThreeColumnSlideProps) {
   const { t } = useTranslation()
+  const reduceMotion = useReducedMotion()
   const hideChords = useHideChordsPreference()
   const nativeAudio = isTauri()
+  const trackControls = useActiveSongTrackControl()
+  const [guideTrackLinked, setGuideTrackLinked] = useGuideTrackLinkPreference()
+  const { mix, setMix } = useAudioMixSettings()
+  const { settings: sampleSettings, update: updateSampleSettings } = useAudioSampleSettings()
   const effectiveFontScale = fontScale * PLAYER_CHORD_SONG_BASE_FONT_SIZE_MULTIPLIER
   const viewportRef = useRef<HTMLDivElement>(null)
   const columnAreaRef = useRef<HTMLDivElement>(null)
@@ -608,6 +730,25 @@ export function ChordsThreeColumnSlide({
   const [samplerPlayback, setSamplerPlayback] = useState<BrowserPlaybackSnapshot>(() =>
     getBrowserSamplerPlayback(),
   )
+  const [audioControlView, setAudioControlView] = useState<AudioControlView>('click-volume')
+  const [audioControlGroup, setAudioControlGroup] = useState<AudioControlGroup>('click')
+  const [audioPanelOpen, setAudioPanelOpen] = useState(false)
+  const [audioPanelDirection, setAudioPanelDirection] = useState<AudioPanelDirection>('down')
+  const [linkedPlaybackPending, setLinkedPlaybackPending] = useState(false)
+  const audioPanelRef = useRef<HTMLDivElement>(null)
+  const controlViewsForGroup = (group: AudioControlGroup) => {
+    if (group === 'key' && !showTransposeControls) return AUDIO_CONTROL_VIEWS.key
+    if (group === 'key') return ['key-selection', 'transpose-selection', 'root'] as const
+    return AUDIO_CONTROL_VIEWS[group]
+  }
+  const [clickTogglePending, setClickTogglePending] = useState(false)
+  const [clickToggleError, setClickToggleError] = useState(false)
+  const [guideTogglePending, setGuideTogglePending] = useState(false)
+  const [guideToggleError, setGuideToggleError] = useState(false)
+  const [trackTogglePending, setTrackTogglePending] = useState(false)
+  const [trackToggleError, setTrackToggleError] = useState(false)
+  const [padTogglePending, setPadTogglePending] = useState(false)
+  const [padToggleError, setPadToggleError] = useState(false)
   const [sectionJumpErrorSongId, setSectionJumpErrorSongId] = useState<string | null>(null)
   const [queuedSection, setQueuedSection] = useState<{
     songId: string
@@ -628,6 +769,13 @@ export function ChordsThreeColumnSlide({
     sections: readonly string[]
     targets: Array<SectionJumpTarget | null>
   } | null>(null)
+
+  if (audioPanelOpen && !trackControls?.available && audioControlView === 'track-volume') {
+    setAudioPanelOpen(false)
+  }
+
+  const guideTrackLinkActive = guideTrackLinked &&
+    Boolean(trackControls?.available && trackControls.ready)
 
   const showNextPreview = nextSong != null
   const songData = song.data as ChordSongData
@@ -658,6 +806,21 @@ export function ChordsThreeColumnSlide({
   )
   const nextPreviewRenderState = showNextPreview ? nextRenderState : null
 
+  useEffect(() => {
+    if (!audioPanelOpen) return
+
+    function dismissOnEscape(event: KeyboardEvent) {
+      const panel = audioPanelRef.current
+      if (event.key !== 'Escape' || !panel || panel.closest('[inert]')) return
+      event.preventDefault()
+      event.stopPropagation()
+      setAudioPanelOpen(false)
+    }
+
+    document.addEventListener('keydown', dismissOnEscape)
+    return () => document.removeEventListener('keydown', dismissOnEscape)
+  }, [audioPanelOpen])
+
   const jumpToSamplerSection = useCallback(async (sectionIndex: number) => {
     if (nativeAudio) {
       await invoke('audio_sample_jump_to_section', { sectionIndex })
@@ -668,12 +831,13 @@ export function ChordsThreeColumnSlide({
 
   useEffect(() => {
     let active = true
+    let unlistenNative: (() => void) | null = null
     const updateSnapshot = (snapshot: BrowserPlaybackSnapshot) => {
       setSamplerPlayback(snapshot)
       setQueuedSection((current) => {
         if (!current) return null
         if (current.songId !== song.id) return null
-        if (!snapshot.track) return null
+        if (!snapshot.track && !snapshot.guide) return null
         const trackIndex = snapshot.trackSectionIndex ?? null
         if (trackIndex == null) return current
         if (trackIndex === current.trackIndex) {
@@ -702,6 +866,21 @@ export function ChordsThreeColumnSlide({
         })
       }
     }
+    const updateSectionIndex = (sectionIndex: number | null) => {
+      if (!active) return
+      setSamplerPlayback((current) => ({ ...current, trackSectionIndex: sectionIndex }))
+    }
+    const unsubscribeBrowser = nativeAudio
+      ? null
+      : subscribeBrowserSamplerSections(updateSectionIndex)
+    if (nativeAudio) {
+      void listen<number | null>('audio-sampler-section-changed', (event) => {
+        updateSectionIndex(event.payload)
+      }).then((unlisten) => {
+        if (active) unlistenNative = unlisten
+        else unlisten()
+      }).catch(() => {})
+    }
     const refresh = () => {
       if (!nativeAudio) {
         updateSnapshot(getBrowserSamplerPlayback())
@@ -718,6 +897,8 @@ export function ChordsThreeColumnSlide({
     return () => {
       active = false
       window.clearInterval(timer)
+      unsubscribeBrowser?.()
+      unlistenNative?.()
     }
   }, [jumpToSamplerSection, loopedSection, nativeAudio, song.id])
 
@@ -769,17 +950,358 @@ export function ChordsThreeColumnSlide({
     sectionJumpSnapshot.sections === renderedSections
       ? sectionJumpSnapshot.targets
       : []
+
+  const clickToggleLabel = t(
+    samplerPlayback.click ? 'player.samples.clickStop' : 'player.samples.clickStart',
+  )
+  const clickGestureHint = t('player.samples.clickGestureHint')
+  const guideToggleLabel = t(
+    samplerPlayback.guide ? 'player.samples.guideStop' : 'player.samples.guideStart',
+  )
+  const guideGestureHint = `${t('player.samples.guideGestureHint')} ${t(
+    guideTrackLinked ? 'player.samples.guideTrackLinked' : 'player.samples.guideTrackUnlinked',
+  )}`
+  const trackToggleLabel = t(
+    trackControls?.playing ? 'player.samples.trackStop' : 'player.samples.trackStart',
+  )
+  const trackGestureHint = `${t('player.samples.trackGestureHint')} ${t(
+    guideTrackLinked ? 'player.samples.guideTrackLinked' : 'player.samples.guideTrackUnlinked',
+  )}`
+  const padToggleLabel = t(
+    samplerPlayback.pad ? 'player.samples.padStop' : 'player.samples.padStart',
+  )
+  const padGestureHint = t('player.samples.padGestureHint')
   const activeTrackSectionIndex = samplerPlayback.track
     ? samplerPlayback.trackSectionIndex ?? null
     : null
-  const activeSectionIndex = activeTrackSectionIndex == null
+  const activePlaybackSectionIndex = samplerPlayback.track || samplerPlayback.guide
+    ? samplerPlayback.trackSectionIndex ?? null
+    : null
+  const activeSectionIndex = activePlaybackSectionIndex == null
     ? -1
     : sectionJumpTargetsForRender.findIndex(
-        (target) => target?.sectionIndices.includes(activeTrackSectionIndex),
+        (target) => target?.sectionIndices.includes(activePlaybackSectionIndex),
       )
   const activeSectionTarget = activeSectionIndex >= 0
     ? sectionJumpTargetsForRender[activeSectionIndex]
     : null
+
+  function openAudioControlCarousel(group: AudioControlGroup, direction: AudioPanelDirection) {
+    const views = controlViewsForGroup(group)
+    const initialIndex = direction === 'down' ? 0 : views.length - 2
+    setAudioControlGroup(group)
+    setAudioControlView(views[initialIndex])
+    setAudioPanelDirection(direction)
+    setAudioPanelOpen(true)
+  }
+
+  function cycleAudioControlCarousel(deltaY: number) {
+    const views = controlViewsForGroup(audioControlGroup)
+    const currentIndex = views.indexOf(audioControlView)
+    const step = deltaY < 0 ? -1 : 1
+    const nextIndex = (currentIndex + step + views.length) % views.length
+    const nextView = views[nextIndex]
+    setAudioControlView(nextView)
+    setAudioPanelDirection(step < 0 ? 'up' : 'down')
+    setAudioPanelOpen(nextView !== 'root')
+  }
+
+  const toggleClick = async () => {
+    setClickToggleError(false)
+    setClickTogglePending(true)
+    try {
+      if (!nativeAudio) {
+        await prepareBrowserSampler()
+      }
+      const snapshot = nativeAudio
+        ? await invoke<BrowserPlaybackSnapshot>('audio_sample_toggle', { channel: 'click' })
+        : await toggleBrowserSampler('click')
+      setSamplerPlayback(snapshot)
+    } catch {
+      setClickToggleError(true)
+    } finally {
+      setClickTogglePending(false)
+    }
+  }
+
+  const toggleGuide = async () => {
+    setGuideToggleError(false)
+    setGuideTogglePending(true)
+    try {
+      const startingGuide = !samplerPlayback.guide
+      const sectionTimeline = Boolean(
+        trackControls?.outlineReady &&
+        trackControls.hasSections,
+      )
+      const channel = startingGuide && sectionTimeline
+        ? 'guide_section'
+        : 'guide'
+      if (!nativeAudio) await prepareBrowserSampler()
+      const snapshot = nativeAudio
+        ? await invoke<BrowserPlaybackSnapshot>('audio_sample_toggle', { channel })
+        : await toggleBrowserSampler(channel)
+      setSamplerPlayback(snapshot)
+    } catch {
+      setGuideToggleError(true)
+    } finally {
+      setGuideTogglePending(false)
+    }
+  }
+
+  const toggleTrack = async () => {
+    if (!trackControls?.available || !trackControls.ready) return
+    setTrackToggleError(false)
+    setTrackTogglePending(true)
+    try {
+      if (!await trackControls.togglePlayback()) {
+        setTrackToggleError(true)
+        return
+      }
+      const snapshot = nativeAudio
+        ? await invoke<BrowserPlaybackSnapshot>('audio_sample_state')
+        : getBrowserSamplerPlayback()
+      setSamplerPlayback(snapshot)
+    } catch {
+      setTrackToggleError(true)
+    } finally {
+      setTrackTogglePending(false)
+    }
+  }
+
+  const toggleLinkedPlayback = async (triggerChannel: VolumeToggleChannel) => {
+    const controls = trackControls
+    if (!guideTrackLinkActive || !controls?.available || !controls.ready || linkedPlaybackPending) return
+
+    let guidePlaying = samplerPlayback.guide
+    let trackPlaying = controls.playing
+    const guideWasPlaying = guidePlaying
+    const trackWasPlaying = trackPlaying
+    const shouldPlay = !(triggerChannel === 'guide' ? guidePlaying : trackPlaying)
+    setLinkedPlaybackPending(true)
+    setGuideToggleError(false)
+    setTrackToggleError(false)
+
+    if (!nativeAudio) {
+      try {
+        if (!await controls.togglePlayback(true, true)) setTrackToggleError(true)
+        const snapshot = getBrowserSamplerPlayback()
+        setSamplerPlayback(snapshot)
+        if (!snapshot.track) {
+          setQueuedSection(null)
+          setLoopedSectionState(null)
+        }
+      } finally {
+        setLinkedPlaybackPending(false)
+      }
+      return
+    }
+
+    const setGuidePlaying = async (playing: boolean): Promise<boolean> => {
+      if (guidePlaying === playing) return true
+      try {
+        const sectionTimeline = controls.outlineReady && controls.hasSections
+        const channel = playing && sectionTimeline ? 'guide_section' : 'guide'
+        const snapshot = await invoke<BrowserPlaybackSnapshot>('audio_sample_toggle', { channel })
+        setSamplerPlayback(snapshot)
+        guidePlaying = snapshot.guide
+        if (guidePlaying !== playing) setGuideToggleError(true)
+        return guidePlaying === playing
+      } catch {
+        setGuideToggleError(true)
+        return false
+      }
+    }
+
+    const setTrackPlaying = async (playing: boolean): Promise<boolean> => {
+      if (trackPlaying === playing) return true
+      if (!await controls.togglePlayback()) {
+        setTrackToggleError(true)
+        return false
+      }
+      trackPlaying = playing
+      try {
+        const snapshot = await invoke<BrowserPlaybackSnapshot>('audio_sample_state')
+        setSamplerPlayback(snapshot)
+        trackPlaying = snapshot.track
+      } catch {
+        setSamplerPlayback((current) => ({ ...current, track: playing }))
+      }
+      if (trackPlaying !== playing) setTrackToggleError(true)
+      return trackPlaying === playing
+    }
+
+    try {
+      if (shouldPlay) {
+        // Start the track first so the guide follows its section timeline.
+        if (!await setTrackPlaying(true)) return
+        if (!await setGuidePlaying(true)) {
+          if (!trackWasPlaying) await setTrackPlaying(false)
+          return
+        }
+      } else {
+        if (!await setGuidePlaying(false)) return
+        if (!await setTrackPlaying(false)) {
+          if (guideWasPlaying) await setGuidePlaying(true)
+        }
+      }
+    } finally {
+      setLinkedPlaybackPending(false)
+    }
+  }
+
+  const changeClickMode = (mode: ClickMode) => {
+    updateSampleSettings({ ...sampleSettings, clickMode: mode })
+    if (nativeAudio) {
+      void invoke('audio_sample_set_click_mode', { mode }).catch(() => setClickToggleError(true))
+    } else {
+      setBrowserSamplerClickMode(mode)
+    }
+    setAudioPanelOpen(false)
+  }
+
+  const changeClickVolume = (volume: number) => {
+    const nextMix = { ...mix, click: volume }
+    setMix(nextMix)
+    if (nativeAudio) {
+      void invoke('audio_sample_set_mix', { mix: nextMix }).catch(() => setClickToggleError(true))
+    } else {
+      setBrowserSamplerMix(nextMix)
+    }
+  }
+
+  const togglePad = async () => {
+    setPadToggleError(false)
+    setPadTogglePending(true)
+    try {
+      if (!nativeAudio) await prepareBrowserSampler()
+      const snapshot = nativeAudio
+        ? await invoke<BrowserPlaybackSnapshot>('audio_sample_toggle', { channel: 'pad' })
+        : await toggleBrowserSampler('pad')
+      setSamplerPlayback(snapshot)
+    } catch {
+      setPadToggleError(true)
+    } finally {
+      setPadTogglePending(false)
+    }
+  }
+
+  const changePadSound = async (pad: (typeof PAD_PRESET_IDS)[number]) => {
+    setAudioControlView('root')
+    setAudioPanelOpen(false)
+    if (pad === sampleSettings.pad) return
+
+    updateSampleSettings({ ...sampleSettings, pad })
+    setPadToggleError(false)
+    try {
+      const index = padPresetIndex(pad)
+      if (nativeAudio) {
+        await invoke('audio_sample_set_pad', { index })
+      } else {
+        await prepareBrowserSampler()
+        await setBrowserSamplerPad(index)
+      }
+    } catch {
+      setPadToggleError(true)
+    }
+  }
+
+  const changePadVolume = (volume: number) => {
+    const nextMix = { ...mix, pad: volume }
+    setMix(nextMix)
+    if (nativeAudio) {
+      void invoke('audio_sample_set_mix', { mix: nextMix }).catch(() => setPadToggleError(true))
+    } else {
+      setBrowserSamplerMix(nextMix)
+    }
+  }
+
+  const changeChannelVolume = (channel: VolumeToggleChannel, volume: number) => {
+    const nextMix = { ...mix, [channel]: volume }
+    setMix(nextMix)
+    if (nativeAudio) {
+      void invoke('audio_sample_set_mix', { mix: nextMix }).catch(() => {
+        if (channel === 'guide') setGuideToggleError(true)
+        else setTrackToggleError(true)
+      })
+    } else {
+      setBrowserSamplerMix(nextMix)
+    }
+  }
+
+  const channelVolumePanel = (channel: VolumeToggleChannel) => {
+    const label = t('player.audio.volume')
+    return (
+      <div className="player-chords-three-column__setting-panel">
+        <label
+          className={cn(
+            'player-chords-three-column__click-volume-label',
+            'player-chords-three-column__click-volume-label--carousel-block',
+          )}
+        >
+          <span>{label}</span>
+          <input
+            aria-label={label}
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={mix[channel]}
+            onChange={(event) => changeChannelVolume(channel, Number(event.currentTarget.value))}
+            className="player-chords-three-column__click-volume-slider"
+            style={{ '--click-volume-progress': `${mix[channel] * 100}%` } as CSSProperties}
+          />
+          <span className="player-chords-three-column__click-volume-value">
+            {Math.round(mix[channel] * 100)}%
+          </span>
+        </label>
+      </div>
+    )
+  }
+
+  const changePadBrightness = (brightness: number) => {
+    updateSampleSettings({ ...sampleSettings, brightness })
+    if (nativeAudio) {
+      void invoke('audio_sample_set_pad_brightness', { brightness })
+        .catch(() => setPadToggleError(true))
+    } else {
+      setBrowserSamplerPadBrightness(brightness)
+    }
+  }
+
+  const changePadEnvelope = (envelope: 'attack' | 'release', milliseconds: number) => {
+    updateSampleSettings({ ...sampleSettings, [envelope]: milliseconds })
+    if (nativeAudio) {
+      void invoke(`audio_sample_set_pad_${envelope}`, { milliseconds })
+        .catch(() => setPadToggleError(true))
+    } else if (envelope === 'attack') {
+      setBrowserSamplerPadAttack(milliseconds)
+    } else {
+      setBrowserSamplerPadRelease(milliseconds)
+    }
+  }
+
+  function setGuideTrackLinkedFromControl(linked: boolean) {
+    if (linked) {
+      if (trackControls?.available && trackControls.ready) setGuideTrackLinked(true)
+      return
+    }
+
+    if (!nativeAudio && guideTrackLinkActive && samplerPlayback.track && samplerPlayback.guide) {
+      void toggleLinkedPlayback('track')
+    }
+    setGuideTrackLinked(false)
+  }
+
+  const carouselGestures = useAudioCarouselGestures((target, dy) => {
+    if (audioPanelOpen) {
+      cycleAudioControlCarousel(dy)
+      return
+    }
+    const group = target.closest('button')?.dataset.audioGroup
+    if (group === 'click' || group === 'pad' || group === 'guide' || group === 'track') {
+      openAudioControlCarousel(group, dy < 0 ? 'up' : 'down')
+    }
+  })
 
   const queueSamplerSection = useCallback((displayIndex: number, trackIndex: number) => {
     const requestId = `${Date.now()}-${Math.random()}`
@@ -818,10 +1340,39 @@ export function ChordsThreeColumnSlide({
     }),
     [showTransposeControls, t],
   )
+  const capoResetLabel = t('player.capo.reset')
+  const [capoResetFirstWord, ...capoResetRemainingWords] = capoResetLabel.split(/\s+/)
   const meta = useMemo(
-    () => songMetaLines(songData, displayKey, soundingKey, selectedKey, capoFret, transposeOffset, metaLabels),
-    [songData, displayKey, soundingKey, selectedKey, capoFret, transposeOffset, metaLabels],
+    () =>
+      songMetaLines(
+        songData,
+        displayKey,
+        soundingKey,
+        selectedKey,
+        capoFret,
+        transposeOffset,
+        metaLabels,
+        tempoBpm,
+      ),
+    [songData, displayKey, soundingKey, selectedKey, capoFret, transposeOffset, metaLabels, tempoBpm],
   )
+  const songTempo = typeof songData.tempo === 'number' && Number.isFinite(songData.tempo)
+    ? songData.tempo
+    : undefined
+  const songDefaultTempo = songTempo == null ? null : Math.round(songTempo)
+  const currentTempo = tempoBpm ?? songTempo ?? 120
+  const tempoSliderValue = Math.max(20, Math.min(200, Math.round(currentTempo)))
+  const { enter: audioPanelEnterOffset, exit: audioPanelExitOffset } =
+    audioPanelOffsets(audioPanelDirection)
+  const audioControlPages = controlViewsForGroup(audioControlGroup).filter(
+    (view): view is AudioControlPageView => view !== 'root',
+  )
+  const audioControlPageIndex = audioControlView === 'root'
+    ? -1
+    : audioControlPages.indexOf(audioControlView)
+  const audioPanelTransition = reduceMotion
+    ? { duration: 0 }
+    : { duration: 0.18, ease: 'easeOut' as const }
 
   const retry = useCallback(() => {
     setRenderPass((n) => n + 1)
@@ -1084,6 +1635,29 @@ export function ChordsThreeColumnSlide({
   return (
     <div
       data-player-chord-surface
+      data-player-audio-panel-open={audioPanelOpen || undefined}
+      onClickCapture={(event) => {
+        const keyTrigger = event.target instanceof Element &&
+          event.target.closest('.player-chords-three-column__key-trigger')
+        const tempoTrigger = event.target instanceof Element &&
+          event.target.closest('.player-chords-three-column__tempo-trigger')
+        if (
+          !audioPanelOpen ||
+          (event.target instanceof Element && event.target.closest('.player-chords-three-column__audio-carousel'))
+        ) {
+          return
+        }
+        event.stopPropagation()
+        if (keyTrigger && keyChooser) {
+          openAudioControlCarousel('key', 'down')
+          return
+        }
+        if (tempoTrigger) {
+          openAudioControlCarousel('tempo', 'down')
+          return
+        }
+        setAudioPanelOpen(false)
+      }}
       className={cn(
         'player-chord-song-surface player-chords-three-column',
         overflowStyle === 'scroll' && 'player-chords-three-column--scroll',
@@ -1095,6 +1669,15 @@ export function ChordsThreeColumnSlide({
     >
       {sectionJumpErrorSongId === song.id ? (
         <span role="alert" className="sr-only">{t('player.sectionQueueFailed')}</span>
+      ) : null}
+      {clickToggleError || guideToggleError ? (
+        <span role="alert" className="sr-only">{t('player.samples.failed')}</span>
+      ) : null}
+      {trackToggleError ? (
+        <span role="alert" className="sr-only">{t('player.track.failed')}</span>
+      ) : null}
+      {padToggleError ? (
+        <span role="alert" className="sr-only">{t('player.samples.failed')}</span>
       ) : null}
       {renderState.status === 'loading' ? (
         <p className="py-12 text-center text-sm text-[var(--color-muted-foreground)]">{t('common.load')}</p>
@@ -1115,15 +1698,624 @@ export function ChordsThreeColumnSlide({
       {renderState.status === 'ready' ? (
         <>
           <header className="player-chords-three-column__header">
-            <div className="min-w-0">
+            <div className="player-chords-three-column__heading min-w-0">
               <h1 className="player-chords-three-column__title">{title}</h1>
               {subtitle ? <p className="player-chords-three-column__subtitle">{subtitle}</p> : null}
             </div>
+            <div
+              className="player-chords-three-column__audio-carousel"
+              {...carouselGestures}
+            >
+              <motion.div
+                className="player-chords-three-column__audio-carousel-page"
+                initial={false}
+                animate={audioPanelOpen ? audioPanelExitOffset : { x: 0, y: 0 }}
+                transition={audioPanelTransition}
+                aria-hidden={audioPanelOpen}
+                inert={audioPanelOpen}
+              >
+                <div
+                  className="player-chords-three-column__control-toggles"
+                >
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className={cn(
+                    'player-chords-three-column__click-toggle [&_svg]:size-8',
+                    samplerPlayback.click && 'player-chords-three-column__click-toggle--active',
+                  )}
+                  aria-label={clickToggleLabel}
+                  aria-description={clickGestureHint}
+                  title={`${clickToggleLabel} · ${clickGestureHint}`}
+                  aria-pressed={samplerPlayback.click}
+                  disabled={clickTogglePending}
+                  data-audio-group="click"
+                  onClick={() => {
+                    void toggleClick()
+                  }}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M9 3h6l4 18H5L9 3Z" />
+                    <path d="M12 6v8" />
+                    <path d="m12 14 4-5" />
+                  </svg>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  className={cn(
+                    'player-chords-three-column__click-toggle player-chords-three-column__pad-toggle [&_svg]:size-8',
+                    samplerPlayback.pad && 'player-chords-three-column__click-toggle--active',
+                  )}
+                  aria-label={padToggleLabel}
+                  aria-description={padGestureHint}
+                  title={`${padToggleLabel} · ${padGestureHint}`}
+                  aria-pressed={samplerPlayback.pad}
+                  disabled={padTogglePending}
+                  data-audio-group="pad"
+                  onClick={() => {
+                    void togglePad()
+                  }}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                    <path d="M2 6c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2c1.3 0 1.9.5 2.5 1" />
+                    <path d="M2 12c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2c1.3 0 1.9.5 2.5 1" />
+                    <path d="M2 18c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2s2.5 2 5 2 2.5-2 5-2c1.3 0 1.9.5 2.5 1" />
+                  </svg>
+                </Button>
+                <div className="player-chords-three-column__linked-controls">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className={cn(
+                      'player-chords-three-column__click-toggle [&_svg]:size-8',
+                      samplerPlayback.guide && 'player-chords-three-column__click-toggle--active',
+                    )}
+                    aria-label={guideToggleLabel}
+                    aria-description={guideGestureHint}
+                    title={`${guideToggleLabel} · ${guideGestureHint}`}
+                    aria-pressed={samplerPlayback.guide}
+                    disabled={
+                      guideTogglePending ||
+                      trackTogglePending ||
+                      linkedPlaybackPending ||
+                      (guideTrackLinked && trackControls?.available
+                        ? !trackControls?.ready
+                        : Boolean(
+                            (trackControls?.playing ?? samplerPlayback.track) &&
+                            !samplerPlayback.guide,
+                          ))
+                    }
+                    data-audio-group="guide"
+                    onClick={() => {
+                      void (guideTrackLinkActive
+                        ? toggleLinkedPlayback('guide')
+                        : toggleGuide())
+                    }}
+                  >
+                    <span className="text-[0.7rem] font-semibold tracking-widest" aria-hidden="true">1 2 3 4</span>
+                  </Button>
+                  {trackControls?.available ? (
+                    <>
+                      {guideTrackLinked ? (
+                        <span
+                          className="player-chords-three-column__link-indicator"
+                          aria-hidden="true"
+                        >
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                            <path d="M10 13a5 5 0 0 0 7.07 0l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                            <path d="M14 11a5 5 0 0 0-7.07 0l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                          </svg>
+                        </span>
+                      ) : null}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        className={cn(
+                          'player-chords-three-column__click-toggle [&_svg]:size-8',
+                          trackControls.playing && 'player-chords-three-column__click-toggle--active',
+                        )}
+                        aria-label={trackToggleLabel}
+                        aria-description={trackGestureHint}
+                        title={`${trackToggleLabel} · ${trackGestureHint}`}
+                        aria-pressed={trackControls.playing}
+                        disabled={
+                          !trackControls.ready ||
+                          trackTogglePending ||
+                          guideTogglePending ||
+                          linkedPlaybackPending ||
+                          (!guideTrackLinkActive &&
+                            samplerPlayback.guide &&
+                            !(trackControls.playing ?? samplerPlayback.track))
+                        }
+                        data-audio-group="track"
+                        onClick={() => {
+                          void (guideTrackLinkActive
+                            ? toggleLinkedPlayback('track')
+                            : toggleTrack())
+                        }}
+                      >
+                        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M9 18V5l12-2v13" />
+                          <circle cx="6" cy="18" r="3" />
+                          <circle cx="18" cy="16" r="3" />
+                        </svg>
+                      </Button>
+                    </>
+                  ) : null}
+                </div>
+                </div>
+              </motion.div>
+              <motion.div
+                key={audioControlView}
+                className="player-chords-three-column__audio-carousel-page"
+                initial={audioPanelEnterOffset}
+                animate={audioPanelOpen ? { x: 0, y: 0 } : audioPanelEnterOffset}
+                transition={audioPanelTransition}
+                aria-hidden={!audioPanelOpen}
+                inert={!audioPanelOpen}
+              >
+              <div
+                ref={audioPanelRef}
+                className="player-chords-three-column__control-panel"
+                role="group"
+                aria-label={t(
+                  audioControlGroup === 'key'
+                    ? 'player.key.title'
+                    : audioControlGroup === 'tempo'
+                      ? 'player.tempo.title'
+                      : 'player.audio.title',
+                )}
+              >
+                {audioControlGroup === 'key' ? (
+                  <>
+                    {audioControlView === 'key-selection' ? (
+                      <div
+                        className="player-chords-three-column__key-options"
+                        role="group"
+                        aria-label={t('player.key.title')}
+                      >
+                        {MUSICAL_KEYS.map((key) => (
+                          <Button
+                            key={key}
+                            ref={selectedKey === key ? centerSelectedKeyOption : undefined}
+                            type="button"
+                            size="sm"
+                            variant={selectedKey === key ? 'default' : 'outline'}
+                            className={cn(
+                              'player-chords-three-column__click-toggle',
+                              'player-chords-three-column__key-option',
+                              selectedKey === key && 'player-chords-three-column__click-toggle--active',
+                            )}
+                            data-testid={`key-option-${key}`}
+                            onClick={() => {
+                              if (key === keyChooser?.baseKey && (transposeOffset ?? 0) === 0) {
+                                keyChooser?.onSelectKey(null)
+                                return
+                              }
+                              keyChooser?.onSelectKey(key)
+                            }}
+                          >
+                            <span className="player-chords-three-column__key-option-label">
+                              <span>{key}</span>
+                              {key === keyChooser?.baseKey ? (
+                                <span className="player-chords-three-column__key-option-default">
+                                  {t('player.transpose.default')}
+                                </span>
+                              ) : null}
+                            </span>
+                          </Button>
+                        ))}
+                      </div>
+                    ) : null}
+                    {audioControlView === 'capo-selection' ? (
+                      <div
+                        className="player-chords-three-column__key-options"
+                        role="group"
+                        aria-label={t('player.capo.title')}
+                      >
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="player-chords-three-column__click-toggle player-chords-three-column__capo-reset"
+                          aria-label={capoResetLabel}
+                          disabled={!keyChooser?.canResetCapo}
+                          onClick={() => keyChooser?.onResetCapo()}
+                        >
+                          <span>
+                            {capoResetFirstWord}
+                            <br />
+                            {capoResetRemainingWords.join(' ')}
+                          </span>
+                        </Button>
+                        {keyChooser?.capoShapeOptions.map(({ key, fret }) => (
+                          <Button
+                            key={key}
+                            type="button"
+                            size="sm"
+                            variant={keyChooser.capoShapeKey === key ? 'default' : 'outline'}
+                            className={cn(
+                              'player-chords-three-column__click-toggle',
+                              keyChooser.capoShapeKey === key &&
+                                'player-chords-three-column__click-toggle--active',
+                            )}
+                            aria-label={t('player.capo.playIn', { key, fret })}
+                            data-testid={`capo-shape-${key}`}
+                            onClick={() => keyChooser.onSelectCapoShape(key)}
+                          >
+                            {t('player.capo.shape', { key, fret })}
+                          </Button>
+                        ))}
+                      </div>
+                    ) : null}
+                    {audioControlView === 'transpose-selection' ? (
+                      <div
+                        className="player-chords-three-column__key-options"
+                        role="group"
+                        aria-label={t('player.transpose.title')}
+                      >
+                        {keyChooser?.transposeOptions.map(({ offset, key }) => (
+                          <Button
+                            key={offset}
+                            type="button"
+                            size="sm"
+                            variant={transposeOffset === offset ? 'default' : 'outline'}
+                            className={cn(
+                              'player-chords-three-column__click-toggle',
+                              transposeOffset === offset &&
+                                'player-chords-three-column__click-toggle--active',
+                            )}
+                            data-testid={`transpose-offset-${offset}`}
+                            onClick={() => keyChooser.onSelectTransposeOffset(offset)}
+                          >
+                            {offset === 0
+                              ? t('player.transpose.default')
+                              : `${key} (${formatPlayedKeyOffset(offset)})`}
+                          </Button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                {audioControlView === 'click-modes' ? (
+                  <div
+                    className="player-chords-three-column__click-submenu"
+                    role="group"
+                    aria-label={`${t('player.audio.click')} ${t('player.audio.clickMode')}`}
+                  >
+                    {(['soft', 'hard', 'weighted'] as const).map((mode) => (
+                      <Button
+                        key={mode}
+                        ref={sampleSettings.clickMode === mode ? revealSelectedAudioOption : undefined}
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className={cn(
+                          'player-chords-three-column__click-toggle',
+                          sampleSettings.clickMode === mode &&
+                            'player-chords-three-column__click-toggle--active',
+                        )}
+                        aria-pressed={sampleSettings.clickMode === mode}
+                        onClick={() => changeClickMode(mode)}
+                      >
+                        {t(`player.audio.clickModes.${mode}`)}
+                      </Button>
+                    ))}
+                  </div>
+                ) : null}
+                {audioControlView === 'click-volume' ? (
+                  <div className="player-chords-three-column__setting-panel">
+                    <label
+                      className={cn(
+                        'player-chords-three-column__click-volume-label',
+                        'player-chords-three-column__click-volume-label--carousel-block',
+                      )}
+                    >
+                      <span>{t('player.audio.volume')}</span>
+                      <input
+                        aria-label={`${t('player.audio.click')} ${t('player.audio.volume')}`}
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={mix.click}
+                        onChange={(event) => changeClickVolume(Number(event.currentTarget.value))}
+                        className="player-chords-three-column__click-volume-slider"
+                        style={{ '--click-volume-progress': `${mix.click * 100}%` } as CSSProperties}
+                      />
+                      <span className="player-chords-three-column__click-volume-value">
+                        {Math.round(mix.click * 100)}%
+                      </span>
+                    </label>
+                  </div>
+                ) : null}
+                {audioControlView === 'pad-sounds' ? (
+                  <div className="player-chords-three-column__pad-sounds" role="group" aria-label={t('player.audio.padSound')}>
+                    {PAD_PRESET_IDS.map((pad) => (
+                      <Button
+                        key={pad}
+                        ref={sampleSettings.pad === pad ? revealSelectedAudioOption : undefined}
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className={cn(
+                          'player-chords-three-column__click-toggle',
+                          sampleSettings.pad === pad &&
+                            'player-chords-three-column__click-toggle--active',
+                        )}
+                        aria-pressed={sampleSettings.pad === pad}
+                        onClick={() => void changePadSound(pad)}
+                      >
+                        {t(`player.audio.padOptions.${pad}`)}
+                      </Button>
+                    ))}
+                  </div>
+                ) : null}
+                {audioControlView === 'pad-volume' ? (
+                  <div className="player-chords-three-column__setting-panel">
+                    <label
+                      className={cn(
+                        'player-chords-three-column__click-volume-label',
+                        'player-chords-three-column__click-volume-label--carousel-block',
+                      )}
+                    >
+                      <span>{t('player.audio.volume')}</span>
+                      <input
+                        aria-label={`${t('player.audio.pad')} ${t('player.audio.volume')}`}
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={mix.pad}
+                        onChange={(event) => changePadVolume(Number(event.currentTarget.value))}
+                        className="player-chords-three-column__click-volume-slider"
+                        style={{ '--click-volume-progress': `${mix.pad * 100}%` } as CSSProperties}
+                      />
+                      <span className="player-chords-three-column__click-volume-value">
+                        {Math.round(mix.pad * 100)}%
+                      </span>
+                    </label>
+                  </div>
+                ) : null}
+                {audioControlView === 'guide-volume' ? channelVolumePanel('guide') : null}
+                {audioControlView === 'track-volume' ? channelVolumePanel('track') : null}
+                {audioControlView === 'guide-track-link' ? (
+                  <div className="player-chords-three-column__setting-panel">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className={cn(
+                        'player-chords-three-column__click-toggle',
+                        guideTrackLinked && 'player-chords-three-column__click-toggle--active',
+                      )}
+                      aria-label={t(
+                        guideTrackLinked
+                          ? 'player.audio.unlinkGuideTrack'
+                          : 'player.audio.linkGuideTrack',
+                      )}
+                      aria-pressed={guideTrackLinked}
+                      disabled={
+                        !guideTrackLinked && !(trackControls?.available && trackControls.ready)
+                      }
+                      onClick={() => setGuideTrackLinkedFromControl(!guideTrackLinked)}
+                    >
+                      {t(
+                        guideTrackLinked
+                          ? 'player.audio.unlinkGuideTrack'
+                          : 'player.audio.linkGuideTrack',
+                      )}
+                    </Button>
+                  </div>
+                ) : null}
+                {audioControlView === 'pad-brightness' ? (
+                  <div className="player-chords-three-column__setting-panel">
+                    <label
+                      className={cn(
+                        'player-chords-three-column__click-volume-label',
+                        'player-chords-three-column__click-volume-label--carousel-block',
+                      )}
+                    >
+                      <span>{t('player.audio.brightness')}</span>
+                      <input
+                        aria-label={t('player.audio.brightness')}
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={sampleSettings.brightness}
+                        onChange={(event) => changePadBrightness(Number(event.currentTarget.value))}
+                        className="player-chords-three-column__click-volume-slider"
+                        style={{ '--click-volume-progress': `${sampleSettings.brightness * 100}%` } as CSSProperties}
+                      />
+                      <span className="player-chords-three-column__click-volume-value">
+                        {Math.round(sampleSettings.brightness * 100)}%
+                      </span>
+                    </label>
+                  </div>
+                ) : null}
+                {audioControlView === 'pad-envelope' ? (
+                  <div className="player-chords-three-column__pad-envelope">
+                    {(['attack', 'release'] as const).map((envelope) => (
+                      <label key={envelope} className="player-chords-three-column__click-volume-label">
+                        <span>{t(`player.audio.${envelope}`)}</span>
+                        <input
+                          aria-label={t(`player.audio.${envelope}`)}
+                          type="range"
+                          min={0}
+                          max={10000}
+                          step={1}
+                          value={sampleSettings[envelope]}
+                          onChange={(event) => changePadEnvelope(envelope, Number(event.currentTarget.value))}
+                          className="player-chords-three-column__click-volume-slider"
+                          style={{
+                            '--click-volume-progress': `${(sampleSettings[envelope] / 10000) * 100}%`,
+                          } as CSSProperties}
+                        />
+                        <span className="player-chords-three-column__click-volume-value">
+                          {(sampleSettings[envelope] / 1000).toFixed(1)}s
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                ) : null}
+                {audioControlView === 'tempo-bpm' ? (
+                  <div className="player-chords-three-column__setting-panel">
+                    <label
+                      className={cn(
+                        'player-chords-three-column__click-volume-label',
+                        'player-chords-three-column__click-volume-label--carousel-block',
+                      )}
+                    >
+                      <span>
+                        {songDefaultTempo == null
+                          ? t('player.tempo.inputLabel')
+                          : (
+                            <span className="player-chords-three-column__tempo-default">
+                              <span>{t('player.tempo.defaultLabel')}</span>
+                              <span className="player-chords-three-column__tempo-default-value">
+                                {songDefaultTempo} BPM
+                              </span>
+                            </span>
+                          )}
+                      </span>
+                      <input
+                        aria-label={t('player.tempo.current', { bpm: tempoSliderValue })}
+                        aria-description={songDefaultTempo == null
+                          ? undefined
+                          : t('player.tempo.songDefault', { bpm: songDefaultTempo })}
+                        type="range"
+                        min={20}
+                        max={200}
+                        step={1}
+                        value={tempoSliderValue}
+                        onChange={(event) => onTempoChange?.(Number(event.currentTarget.value))}
+                        className="player-chords-three-column__click-volume-slider"
+                        style={{
+                          '--click-volume-progress': `${((tempoSliderValue - 20) / 180) * 100}%`,
+                        } as CSSProperties}
+                      />
+                      <span className="player-chords-three-column__click-volume-value">
+                        {tempoSliderValue} BPM
+                      </span>
+                    </label>
+                  </div>
+                ) : null}
+                  </>
+                )}
+                </div>
+              </motion.div>
+              {/* Keep the indicators fixed while the carousel page content slides. */}
+              {audioPanelOpen && audioControlPageIndex >= 0 ? (
+                <ol className="player-chords-three-column__page-indicators">
+                  <li>
+                    <button
+                      type="button"
+                      className={cn(
+                        'player-chords-three-column__page-indicator',
+                        'player-chords-three-column__page-indicator--menu',
+                      )}
+                      aria-label={t('player.audio.mainMenu')}
+                      onClick={() => {
+                        setAudioPanelDirection('up')
+                        setAudioControlView('root')
+                        setAudioPanelOpen(false)
+                      }}
+                    />
+                  </li>
+                  {audioControlPages.map((view, index) => (
+                    <li key={view}>
+                      <button
+                        type="button"
+                        className={cn(
+                          'player-chords-three-column__page-indicator',
+                          index === audioControlPageIndex &&
+                            'player-chords-three-column__page-indicator--active',
+                        )}
+                        aria-label={[
+                          t('rooms.page', {
+                            page: index + 1,
+                            total: audioControlPages.length,
+                          }),
+                          audioControlGroup === 'key'
+                            ? t(
+                                view === 'key-selection'
+                                  ? 'player.key.title'
+                                  : view === 'capo-selection'
+                                    ? 'player.capo.title'
+                                    : 'player.transpose.title',
+                              )
+                            : audioControlGroup === 'tempo'
+                              ? t('player.tempo.title')
+                              : null,
+                        ].filter(Boolean).join(', ')}
+                        aria-current={index === audioControlPageIndex ? 'page' : undefined}
+                        onClick={() => {
+                          if (index === audioControlPageIndex) return
+                          setAudioPanelDirection(index < audioControlPageIndex ? 'up' : 'down')
+                          setAudioControlView(view)
+                          setAudioPanelOpen(true)
+                        }}
+                      />
+                    </li>
+                  ))}
+                  <li>
+                    <button
+                      type="button"
+                      className={cn(
+                        'player-chords-three-column__page-indicator',
+                        'player-chords-three-column__page-indicator--menu',
+                      )}
+                      aria-label={t('player.audio.mainMenu')}
+                      onClick={() => {
+                        setAudioPanelDirection('down')
+                        setAudioControlView('root')
+                        setAudioPanelOpen(false)
+                      }}
+                    />
+                  </li>
+                </ol>
+              ) : null}
+            </div>
             {meta.keyLine || meta.tempoLine ? (
               <div className="player-chords-three-column__meta">
-                {meta.keyLine ? <p className="player-chords-three-column__meta-line">{meta.keyLine}</p> : null}
+                {meta.keyLine ? (
+                  keyChooser ? (
+                    <button
+                      type="button"
+                      className="player-chords-three-column__meta-line player-chords-three-column__key-trigger"
+                      aria-label={t('player.key.current', { key: selectedKey ?? t('player.transpose.default') })}
+                      aria-expanded={audioPanelOpen && audioControlGroup === 'key'}
+                      data-player-audio-panel-open
+                      onClick={() => openAudioControlCarousel('key', 'down')}
+                    >
+                      {meta.keyLine}
+                    </button>
+                  ) : (
+                    <p className="player-chords-three-column__meta-line">{meta.keyLine}</p>
+                  )
+                ) : null}
                 {meta.tempoLine ? (
-                  <p className="player-chords-three-column__meta-line">{meta.tempoLine}</p>
+                  typeof (tempoBpm ?? songTempo) === 'number' ? (
+                    <button
+                      type="button"
+                      className="player-chords-three-column__meta-line player-chords-three-column__tempo-trigger"
+                      aria-label={t('player.tempo.current', { bpm: tempoBpm ?? songTempo })}
+                      aria-expanded={audioPanelOpen && audioControlGroup === 'tempo'}
+                      data-player-audio-panel-open
+                      onClick={() => openAudioControlCarousel('tempo', 'down')}
+                    >
+                      {meta.tempoLine}
+                    </button>
+                  ) : (
+                    <p className="player-chords-three-column__meta-line">{meta.tempoLine}</p>
+                  )
                 ) : null}
               </div>
             ) : null}
@@ -1194,7 +2386,7 @@ export function ChordsThreeColumnSlide({
                             ? sectionJumpTargetsForRender[sectionIndex]
                             : null
                           const iterationIndex = target?.sectionIndices.indexOf(
-                            activeTrackSectionIndex ?? -1,
+                            activePlaybackSectionIndex ?? -1,
                           ) ?? -1
                           const iteration =
                             target != null &&
@@ -1207,16 +2399,18 @@ export function ChordsThreeColumnSlide({
                                 }
                               : undefined
                           const isPlayingSection =
-                            samplerPlayback.track && sectionIndex === activeSectionIndex
+                            (samplerPlayback.track || samplerPlayback.guide) &&
+                            sectionIndex === activeSectionIndex
                           const isPlayingContextSection =
-                            samplerPlayback.track && sectionIndex === previousContentSection
+                            (samplerPlayback.track || samplerPlayback.guide) &&
+                            sectionIndex === previousContentSection
                           const isLoopingSection =
                             loopedSection?.songId === song.id &&
                             loopedSection.displayIndex === sectionIndex
                           return renderColumnSection(
                             section,
                             sectionIndex,
-                            section?.preview || !samplerPlayback.track
+                            section?.preview || !(samplerPlayback.track || samplerPlayback.guide)
                               ? undefined
                               : {
                                   label: t('player.playSectionNext', {
@@ -1233,7 +2427,7 @@ export function ChordsThreeColumnSlide({
                                 },
                             isPlayingSection,
                             iteration,
-                            isPlayingSection && target
+                            isPlayingSection && samplerPlayback.track && target
                               ? {
                                   label: t(
                                     isLoopingSection

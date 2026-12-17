@@ -3,12 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 const browserSamplerMocks = vi.hoisted(() => ({
   constructor: vi.fn(),
   configure: vi.fn(),
+  registerTrack: vi.fn(),
+  jumpToSection: vi.fn(),
   free: vi.fn(),
   registerPad: vi.fn(),
   setClickMode: vi.fn(),
   setMix: vi.fn(),
   setPad: vi.fn(),
+  setPadAttack: vi.fn(),
   setPadBrightness: vi.fn(),
+  setPadRelease: vi.fn(),
   shutdown: vi.fn(),
   stateJson: vi.fn(() => JSON.stringify({ click: false, guide: false, pad: false, track: false })),
   toggle: vi.fn(() => JSON.stringify({ click: false, guide: true, pad: false, track: false })),
@@ -21,12 +25,16 @@ vi.mock('@worshipviewer/chordlib-wasm', () => ({
       browserSamplerMocks.constructor(...args)
     }
     configure = browserSamplerMocks.configure
+    registerTrack = browserSamplerMocks.registerTrack
+    jumpToSection = browserSamplerMocks.jumpToSection
     free = browserSamplerMocks.free
     registerPad = browserSamplerMocks.registerPad
     setClickMode = browserSamplerMocks.setClickMode
     setMix = browserSamplerMocks.setMix
     setPad = browserSamplerMocks.setPad
+    setPadAttack = browserSamplerMocks.setPadAttack
     setPadBrightness = browserSamplerMocks.setPadBrightness
+    setPadRelease = browserSamplerMocks.setPadRelease
     shutdown = browserSamplerMocks.shutdown
     stateJson = browserSamplerMocks.stateJson
     toggle = browserSamplerMocks.toggle
@@ -87,6 +95,50 @@ describe('browser sampler cue bank loading', () => {
       expect(browserSamplerMocks.constructor.mock.calls[0][3]).toEqual(
         Uint8Array.from([0x43, 0x55, 0x45, 0x42, 1, 2, 3]),
       )
+    } finally {
+      release()
+    }
+  })
+
+  it('starts one linked audio timeline, queues a section and restarts with a fresh transport', async () => {
+    const bytes = Uint8Array.of(1, 2, 3)
+    const fetch = vi.fn(async () => new Response(bytes))
+    vi.stubGlobal('fetch', fetch)
+    const sampler = await import('./browser-sampler')
+    const config = {
+      songId: 'song-1',
+      track: {
+        id: 'track-1', format: 'mp3' as const, offset_samples: 40, first_section_offset_beats: 2,
+        sample_rate_hz: 44100, byte_length: 3,
+      },
+      bpm: 90, sourceKeyLevel: 2, firstSectionOffsetBeats: 2,
+      sections: [{ name: 'Intro', bars: 2 }, { name: 'Verse', bars: 4 }],
+      sectionCountInBeforeStart: true,
+    }
+    const playing = JSON.stringify({ guide: true, track: true })
+    browserSamplerMocks.toggle.mockReturnValueOnce(playing).mockReturnValueOnce(playing)
+    const release = sampler.retainBrowserSampler()
+    try {
+      await sampler.prepareBrowserSampler()
+      await sampler.prepareBrowserSongTrack(config)
+      await sampler.toggleBrowserSampler('linked', config)
+      const id = browserSamplerMocks.registerTrack.mock.calls[0][0]
+      expect(browserSamplerMocks.registerTrack).toHaveBeenCalledTimes(1)
+      expect(browserSamplerMocks.registerTrack).toHaveBeenCalledWith(
+        id, bytes, 90, 2, 40, 2, 44100, JSON.stringify(config.sections), true,
+      )
+      expect(browserSamplerMocks.toggle).toHaveBeenCalledExactlyOnceWith('linked', id)
+      sampler.jumpBrowserSamplerToSection(1)
+      expect(browserSamplerMocks.jumpToSection).toHaveBeenCalledExactlyOnceWith(1)
+      browserSamplerMocks.stateJson.mockReturnValueOnce(playing)
+      expect(await sampler.toggleBrowserSampler('linked', config)).toMatchObject({
+        guide: false, track: false, trackSectionIndex: null,
+      })
+      expect(browserSamplerMocks.shutdown).toHaveBeenCalledTimes(1)
+      await sampler.toggleBrowserSampler('linked', config)
+      expect(browserSamplerMocks.constructor).toHaveBeenCalledTimes(2)
+      expect(browserSamplerMocks.toggle).toHaveBeenLastCalledWith('linked', id)
+      expect(fetch).toHaveBeenCalledTimes(5)
     } finally {
       release()
     }

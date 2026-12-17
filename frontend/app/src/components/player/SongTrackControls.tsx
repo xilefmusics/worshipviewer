@@ -13,7 +13,6 @@ import { samplerKeyLevelFromKey, samplerKeyLevelFromSongData } from '@/lib/playe
 import {
   configureBrowserSampler,
   getBrowserSamplerPlayback,
-  playBrowserSamplerTrackWithKeyAndBpm,
   prepareBrowserSampler,
   prepareBrowserSongTrack,
   retainBrowserSampler,
@@ -38,6 +37,7 @@ import {
   beginSongTrackSwitch,
   clearDeferredSongConfig,
   deferSongConfigUntilTrackStart,
+  registerSongTrackControl,
   shouldDeferSongConfig,
   SongTrackControlContext,
   type SongTrackControlContextValue,
@@ -129,7 +129,7 @@ function SongTrackPlayback({
     sections: SamplerTrackSection[]
   } | null>(null)
   useEffect(() => {
-    if (!trackId || !songData) return
+    if (!songData) return
     let active = true
     void getChordEngine().then((engine) => {
       const sections = samplerSectionsFromOutline(
@@ -142,11 +142,11 @@ function SongTrackPlayback({
       if (active) setSectionSnapshot({ songData, timeKey, sections: EMPTY_TRACK_SECTIONS })
     })
     return () => { active = false }
-  }, [songData, timeDenominator, timeKey, timeNumerator, trackId])
-  const trackSectionsReady = !trackId || !songData || (
+  }, [songData, timeDenominator, timeKey, timeNumerator])
+  const trackSectionsReady = !songData || (
     sectionSnapshot?.songData === songData && sectionSnapshot.timeKey === timeKey
   )
-  const trackSections = trackSectionsReady
+  const trackSections = songData && trackSectionsReady
     ? sectionSnapshot?.sections ?? EMPTY_TRACK_SECTIONS
     : EMPTY_TRACK_SECTIONS
   const trackOffsetSamples = track?.offset_samples
@@ -166,6 +166,7 @@ function SongTrackPlayback({
     ? playbackState.audible
     : false
   const samplerTrackActiveRef = useRef(false)
+  const songTrackControlRegistrationRef = useRef<ReturnType<typeof registerSongTrackControl> | null>(null)
   const setPlaying = useCallback((nextPlaying: boolean, nextAudible?: boolean) => {
     samplerTrackActiveRef.current = nextPlaying
     setPlaybackState((current) => ({
@@ -179,7 +180,12 @@ function SongTrackPlayback({
         : false,
     }))
   }, [songId, trackId])
-  const [error, setError] = useState(false)
+  const [failedTrack, setFailedTrack] = useState<string | null>(null)
+  const errorKey = JSON.stringify([songId, trackId])
+  const error = failedTrack === errorKey
+  const setError = useCallback((failed: boolean) => {
+    setFailedTrack(failed ? errorKey : null)
+  }, [errorKey])
   const [loadedTrackKey, setLoadedTrackKey] = useState<string | null>(null)
   const trackLoadKey = [
     songId,
@@ -223,13 +229,23 @@ function SongTrackPlayback({
   const [trackSwitch, setTrackSwitchState] = useState<TrackSwitchTransition | null>(null)
   const updateTrackSwitch = useCallback((transition: TrackSwitchTransition | null) => {
     trackSwitchRef.current = transition
-    setTrackSwitchState(transition)
+    // Block commands synchronously, then publish the transition if still current.
+    queueMicrotask(() => {
+      if (trackSwitchRef.current === transition) setTrackSwitchState(transition)
+    })
   }, [])
 
   useLayoutEffect(() => {
     const previous = previousTrackRef.current
     if (previous.songId === songId && previous.trackId === trackId && online) return
     previousTrackRef.current = { songId, trackId }
+    if (!nativeAudio) {
+      if (previous.songId !== songId || previous.trackId != null || !online) {
+        stopBrowserSamplerTrack()
+        samplerTrackActiveRef.current = false
+      }
+      return
+    }
     const activeTransition = trackSwitchRef.current
     const wasPlaying = activeTransition != null || pendingAutoPlayRef.current != null || (
       playbackState.songId === previous.songId &&
@@ -240,7 +256,6 @@ function SongTrackPlayback({
         ? playbackState.audible
         : true
     )
-    setError(false)
     if (online && wasPlaying && (previous.songId !== songId || previous.trackId !== trackId)) {
       const transition = {
         id: ++trackSwitchSequenceRef.current,
@@ -250,7 +265,7 @@ function SongTrackPlayback({
       if (hasTrack && hasSong) deferSongConfigUntilTrackStart(songId)
       updateTrackSwitch(transition)
       pendingAutoPlayRef.current = hasTrack ? audible : null
-      const preloadPromise = nativeAudio && previous.songId !== songId && hasTrack && hasSong && trackSectionsReady &&
+      const preloadPromise = previous.songId !== songId && hasTrack && hasSong && trackSectionsReady &&
         trackOffsetSamples != null && trackSampleRateHz != null
         ? invoke<void>('audio_sample_load_song_track', {
           request: {
@@ -270,11 +285,7 @@ function SongTrackPlayback({
           throw error
         })
         : Promise.resolve()
-      const stopPromise = beginSongTrackSwitch(() => {
-        if (nativeAudio) return invoke('audio_sample_stop_track')
-        stopBrowserSamplerTrack()
-        return Promise.resolve()
-      })
+      const stopPromise = beginSongTrackSwitch(() => invoke('audio_sample_stop_track'))
       void Promise.all([stopPromise, preloadPromise]).then(() => {
         if (trackSwitchRef.current?.id !== transition.id) return
         samplerTrackActiveRef.current = false
@@ -294,23 +305,18 @@ function SongTrackPlayback({
     clearDeferredSongConfig()
     if (!hasTrack || !online) {
       trackSwitchSequenceRef.current += 1
-      trackSwitchRef.current = null
+      updateTrackSwitch(null)
       pendingAutoPlayRef.current = null
-      setTrackSwitchState(null)
-      if (nativeAudio) {
-        void invoke('audio_sample_stop_track')
-          .then(() => setPlaying(false))
-          .catch(() => setError(true))
-      } else {
-        samplerTrackActiveRef.current = false
-        stopBrowserSamplerTrack()
-      }
+      void invoke('audio_sample_stop_track')
+        .then(() => setPlaying(false))
+        .catch(() => setError(true))
       return
     }
     trackSwitchSequenceRef.current += 1
     updateTrackSwitch(null)
   }, [
     firstSectionOffsetBeats,
+    setError,
     hasSong,
     hasTrack,
     nativeAudio,
@@ -358,44 +364,11 @@ function SongTrackPlayback({
       if (!active) return
       setBrowserLoadedTrackKey(trackLoadKey)
       setError(false)
-      if (pendingAutoPlayRef.current != null && !trackSwitchRef.current) {
-        const audible = pendingAutoPlayRef.current
-        pendingAutoPlayRef.current = null
-        if (shouldDeferSongConfig(songId)) {
-          void playBrowserSamplerTrackWithKeyAndBpm(browserTrackConfig, audible, {
-            songId,
-            bpm: tempo,
-            numerator: timeNumerator,
-            denominator: timeDenominator,
-            keyLevel,
-          }).then((snapshot) => {
-            if (!active) return
-            clearDeferredSongConfig(songId)
-            setPlaying(snapshot.track, audible)
-          }).catch(() => {
-            if (!active) return
-            clearDeferredSongConfig(songId)
-            configureBrowserSampler({
-              songId,
-              bpm: tempo,
-              numerator: timeNumerator,
-              denominator: timeDenominator,
-              keyLevel,
-            })
-            setError(true)
-            setPlaying(false)
-          })
-        } else {
-          void toggleBrowserSampler(audible ? 'track' : 'track_silent', browserTrackConfig)
-            .then((snapshot) => setPlaying(snapshot.track, audible))
-            .catch(() => { setError(true); setPlaying(false) })
-        }
-      }
     }).catch(() => {
       if (active) setError(true)
     })
     return () => { active = false }
-  }, [browserTrackConfig, keyLevel, nativeAudio, online, setPlaying, songId, tempo, timeDenominator, timeNumerator, trackLoadKey, trackSectionsReady, trackSwitch])
+  }, [browserTrackConfig, nativeAudio, online, setError, trackLoadKey, trackSectionsReady])
 
   useEffect(() => {
     if (!nativeAudio || !trackId || !online) return
@@ -421,8 +394,19 @@ function SongTrackPlayback({
       numerator: timeNumerator,
       denominator: timeDenominator,
       keyLevel,
+      sections: trackSections,
     })
-  }, [keyLevel, nativeAudio, online, songId, tempo, timeDenominator, timeNumerator, trackSwitch])
+  }, [
+    keyLevel,
+    nativeAudio,
+    online,
+    songId,
+    tempo,
+    timeDenominator,
+    timeNumerator,
+    trackSections,
+    trackSwitch,
+  ])
 
   useEffect(() => {
     if (nativeAudio || !online || !trackId) return
@@ -443,6 +427,7 @@ function SongTrackPlayback({
       tempo,
       time: [timeNumerator, timeDenominator],
       keyLevel,
+      sections: trackSections,
     }
     const trackRequest = !trackId || trackOffsetSamples == null || trackSampleRateHz == null
       ? null
@@ -515,6 +500,8 @@ function SongTrackPlayback({
       active = false
     }
   }, [
+    firstSectionOffsetBeats,
+    setError,
     hasSong,
     keyLevel,
     nativeAudio,
@@ -538,7 +525,7 @@ function SongTrackPlayback({
   const trackAvailable = Boolean(track && online)
   const trackLoading = trackAvailable && !loaded && !error
 
-  const togglePlayback = async (audible = true): Promise<boolean> => {
+  const togglePlayback = useCallback(async (audible = true, linked = false): Promise<boolean> => {
     if (trackSwitchRef.current) return false
     setError(false)
     try {
@@ -552,7 +539,7 @@ function SongTrackPlayback({
       } else {
         if (!trackAvailable || !loaded || !browserTrackConfig) return false
         const snapshot = await toggleBrowserSampler(
-          audible ? 'track' : 'track_silent',
+          linked ? 'linked' : audible ? 'track' : 'track_silent',
           browserTrackConfig,
         )
         setPlaying(snapshot.track, audible)
@@ -563,9 +550,9 @@ function SongTrackPlayback({
       setPlaying(false)
       return false
     }
-  }
+  }, [browserTrackConfig, loaded, nativeAudio, setError, setPlaying, song, trackAvailable])
 
-  const changeVolume = (nextVolume: number) => {
+  const changeVolume = useCallback((nextVolume: number) => {
     setMix({ ...mix, track: nextVolume })
     if (nativeAudio) {
       void invoke('audio_sample_set_mix', { mix: { ...mix, track: nextVolume } })
@@ -573,11 +560,13 @@ function SongTrackPlayback({
     } else {
       setBrowserSamplerMix({ ...mix, track: nextVolume })
     }
-  }
+  }, [mix, nativeAudio, setError, setMix])
 
-  const trackControlContext: SongTrackControlContextValue = {
+  const trackControlContext = useMemo<SongTrackControlContextValue>(() => ({
     available: trackAvailable,
+    outlineReady: trackSectionsReady,
     hasSections: trackSections.length > 0,
+    sections: trackSections,
     ready: loaded,
     playing,
     error,
@@ -586,7 +575,32 @@ function SongTrackPlayback({
     sectionCountInBeforeStart,
     togglePlayback,
     changeVolume,
-  }
+  }), [
+    changeVolume,
+    error,
+    trackSections,
+    trackSectionsReady,
+    loaded,
+    playing,
+    sectionCountInBeforeStart,
+    togglePlayback,
+    trackAudible,
+    trackAvailable,
+    volume,
+  ])
+
+  useEffect(() => {
+    const registration = registerSongTrackControl()
+    songTrackControlRegistrationRef.current = registration
+    return () => {
+      registration.unregister()
+      songTrackControlRegistrationRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    songTrackControlRegistrationRef.current?.update(trackControlContext)
+  }, [trackControlContext])
 
   const controls = (
     <div className="flex min-w-0 items-center gap-1.5" data-testid="song-track-controls">

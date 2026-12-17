@@ -49,6 +49,7 @@ All notable changes to Worship Viewer are documented here. The format follows [K
 
 ### Changed
 
+- Keep click and pad controls in one scrollable row in the sheet player header. Choose a pad sound or tap the × beside the sliders to return to the main buttons. Choosing the current sound leaves playback untouched.
 - Simplify About page metadata by removing its duplicated tagline and frontend build timestamp, and show the browser alongside the web platform.
 - AV output opens automatically by default, with settings for the preferred desktop display or shareable window; settings navigation now includes Audio and MIDI tabs.
 - Team names and slide deck titles are now edited in their respective editor fields instead of the headbar.

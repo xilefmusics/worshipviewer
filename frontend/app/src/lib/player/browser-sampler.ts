@@ -9,17 +9,27 @@ export type SamplerChannel =
   | 'guide_section'
   | 'pad'
   | 'track'
+  | 'linked'
   | 'track_silent'
 export type BrowserPlaybackSnapshot = Record<'click' | 'guide' | 'pad' | 'track', boolean> & {
   trackSectionIndex?: number | null
 }
 
 type BrowserSampler = {
-  configure(bpm: number, numerator: number, denominator: number, keyLevel: number, songId: string): void
+  configure(
+    bpm: number,
+    numerator: number,
+    denominator: number,
+    keyLevel: number,
+    songId: string,
+    sectionsJson: string,
+  ): void
   setMix(click: number, guide: number, pad: number, track: number): void
   registerPad(index: number, waveBytes: Uint8Array): void
   setPad(index: number, keyLevel: number): void
   setPadBrightness(brightness: number): void
+  setPadAttack(milliseconds: number): void
+  setPadRelease(milliseconds: number): void
   setClickMode(mode: string): void
   registerTrack(
     id: string,
@@ -41,10 +51,12 @@ type BrowserSampler = {
     keyLevel: number,
     audible: boolean,
     songId: string,
+    sectionsJson: string,
   ): string
   jumpToSection(index: number): void
   stopTrack(): string
   stateJson(): string
+  pollSectionEventsJson(): string
   shutdown(): void
   free(): void
 }
@@ -68,6 +80,7 @@ type SongConfig = {
   numerator: number
   denominator: number
   keyLevel: number
+  sections: SamplerTrackSection[]
 }
 
 export type BrowserSongTrackConfig = {
@@ -100,10 +113,22 @@ let samplePackBytes: SamplePackBytes | null = null
 let sampler: BrowserSampler | null = null
 let restoreAudioSession: (() => void) | undefined
 let consumers = 0
-let songConfig: SongConfig = { songId: '', bpm: 120, numerator: 4, denominator: 4, keyLevel: 0 }
+let trackGeneration = 0
+let sectionEventFrame: number | null = null
+const sectionListeners = new Set<(sectionIndex: number | null) => void>()
+let songConfig: SongConfig = {
+  songId: '',
+  bpm: 120,
+  numerator: 4,
+  denominator: 4,
+  keyLevel: 0,
+  sections: [],
+}
 let mix = { ...DEFAULT_MIX }
 let selectedPadIndex = 0
 let padBrightness = 1
+let padAttack = 5039
+let padRelease = 5039
 let clickMode: ClickMode = 'weighted'
 const registeredPads = new Set<number>([0])
 const padSampleLoads = new Map<number, Promise<Uint8Array>>()
@@ -115,20 +140,26 @@ export function retainBrowserSampler(): () => void {
   consumers += 1
   return () => {
     consumers = Math.max(0, consumers - 1)
-    if (consumers !== 0 || !sampler) return
-    const current = sampler
-    sampler = null
-    try {
-      current.shutdown()
-    } finally {
-      current.free()
-      restoreAudioSession?.()
-      restoreAudioSession = undefined
-      registeredPads.clear()
-      registeredPads.add(0)
-      registeredTracks.clear()
-      trackBytes.clear()
-    }
+    if (consumers !== 0) return
+    disposeSampler()
+    trackBytes.clear()
+  }
+}
+
+function disposeSampler(): void {
+  if (!sampler) return
+  const current = sampler
+  sampler = null
+  stopSectionEventLoop()
+  try {
+    current.shutdown()
+  } finally {
+    current.free()
+    restoreAudioSession?.()
+    restoreAudioSession = undefined
+    registeredPads.clear()
+    registeredPads.add(0)
+    registeredTracks.clear()
   }
 }
 
@@ -154,22 +185,9 @@ export async function playBrowserSamplerTrackWithKeyAndBpm(
 ): Promise<BrowserPlaybackSnapshot> {
   const instance = ensureSampler()
   const id = samplerTrackId(config)
-  if (!registeredTracks.has(id)) {
-    const bytes = await requireTrackBytes(config)
-    if (sampler !== instance) throw new Error('Browser sampler was stopped')
-    instance.registerTrack(
-      id,
-      new Uint8Array(bytes),
-      config.bpm,
-      config.sourceKeyLevel,
-      config.track.offset_samples,
-      config.firstSectionOffsetBeats,
-      config.track.sample_rate_hz,
-      JSON.stringify(config.sections),
-      config.sectionCountInBeforeStart,
-    )
-    registeredTracks.add(id)
-  }
+  const generation = trackGeneration
+  await registerTrack(instance, config, id)
+  if (generation !== trackGeneration || sampler !== instance) throw new Error('Browser sampler was stopped')
   const snapshot = parsePlayback(instance.playTrackWithKeyAndBpm(
     id,
     nextSong.bpm,
@@ -178,6 +196,7 @@ export async function playBrowserSamplerTrackWithKeyAndBpm(
     nextSong.keyLevel,
     audible,
     nextSong.songId,
+    JSON.stringify(nextSong.sections),
   ))
   songConfig = nextSong
   return snapshot
@@ -196,7 +215,9 @@ export function setBrowserSamplerMix(nextMix: typeof DEFAULT_MIX): void {
 export async function setBrowserSamplerPad(index: number): Promise<void> {
   const safeIndex = Math.max(0, Math.min(PAD_PRESET_IDS.length - 1, Math.trunc(index)))
   selectedPadIndex = safeIndex
-  if (!wasm || !warmPadBytes) return
+  if (!wasm || !warmPadBytes) {
+    return
+  }
   const bytes = registeredPads.has(safeIndex) ? null : await loadPadSample(safeIndex)
   const instance = sampler
   if (!instance || selectedPadIndex !== safeIndex) return
@@ -210,6 +231,16 @@ export async function setBrowserSamplerPad(index: number): Promise<void> {
 export function setBrowserSamplerPadBrightness(brightness: number): void {
   padBrightness = sanitizeVolume(brightness, 1)
   if (sampler) sampler.setPadBrightness(padBrightness)
+}
+
+export function setBrowserSamplerPadAttack(milliseconds: number): void {
+  padAttack = sanitizeEnvelope(milliseconds, 5039)
+  if (sampler) sampler.setPadAttack(padAttack)
+}
+
+export function setBrowserSamplerPadRelease(milliseconds: number): void {
+  padRelease = sanitizeEnvelope(milliseconds, 5039)
+  if (sampler) sampler.setPadRelease(padRelease)
 }
 
 export function setBrowserSamplerClickMode(mode: ClickMode): void {
@@ -253,6 +284,12 @@ export async function toggleBrowserSampler(
   }
   const trackId = trackConfig ? samplerTrackId(trackConfig) : ''
 
+  if (channel === 'linked') {
+    const current = parsePlayback(instance.stateJson())
+    if (current.track && current.guide) return stopTrack(current)
+    if (!trackConfig) throw new Error('No song track is loaded')
+    return registerAndStartTrack(instance, trackConfig, trackId, channel)
+  }
   const isTrackChannel = channel === 'track' || channel === 'track_silent'
   if (!isTrackChannel || parsePlayback(instance.stateJson()).track) {
     return parsePlayback(instance.toggle(channel, trackId))
@@ -263,7 +300,20 @@ export async function toggleBrowserSampler(
 }
 
 export function stopBrowserSamplerTrack(): BrowserPlaybackSnapshot {
+  return stopTrack(getBrowserSamplerPlayback())
+}
+
+function stopTrack(current: BrowserPlaybackSnapshot): BrowserPlaybackSnapshot {
+  trackGeneration += 1
   if (!sampler) return emptyPlayback
+  if (!current.track && !current.guide) return current
+  // Pausing preserves the current beat and pending jumps. Drop the idle transport
+  // so a new start gets a fresh downbeat, retaining the downloaded assets.
+  if (!current.click && !current.pad) {
+    disposeSampler()
+    return emptyPlayback
+  }
+  if (current.guide) sampler.toggle('guide', '')
   return parsePlayback(sampler.stopTrack())
 }
 
@@ -284,14 +334,45 @@ export function getBrowserSamplerPlayback(): BrowserPlaybackSnapshot {
   }
 }
 
+export function subscribeBrowserSamplerSections(
+  listener: (sectionIndex: number | null) => void,
+): () => void {
+  sectionListeners.add(listener)
+  if (sampler) {
+    try {
+      listener(parsePlayback(sampler.stateJson()).trackSectionIndex ?? null)
+    } catch {
+      listener(null)
+    }
+  }
+  ensureSectionEventLoop()
+  return () => {
+    sectionListeners.delete(listener)
+    if (sectionListeners.size === 0) stopSectionEventLoop()
+  }
+}
+
 async function registerAndStartTrack(
   instance: BrowserSampler,
   config: BrowserSongTrackConfig,
   id: string,
-  channel: 'track' | 'track_silent',
+  channel: 'track' | 'track_silent' | 'linked',
 ): Promise<BrowserPlaybackSnapshot> {
+  const generation = trackGeneration
+  await registerTrack(instance, config, id)
+  if (generation !== trackGeneration || sampler !== instance) throw new Error('Browser sampler was stopped')
+  return parsePlayback(instance.toggle(channel, id))
+}
+
+async function registerTrack(
+  instance: BrowserSampler,
+  config: BrowserSongTrackConfig,
+  id: string,
+): Promise<void> {
   if (!registeredTracks.has(id)) {
+    const generation = trackGeneration
     const bytes = await requireTrackBytes(config)
+    if (generation !== trackGeneration || sampler !== instance) throw new Error('Browser sampler was stopped')
     instance.registerTrack(
       id,
       new Uint8Array(bytes),
@@ -305,7 +386,6 @@ async function registerAndStartTrack(
     )
     registeredTracks.add(id)
   }
-  return parsePlayback(instance.toggle(channel, id))
 }
 
 function ensureSampler(): BrowserSampler {
@@ -318,14 +398,20 @@ function ensureSampler(): BrowserSampler {
   let instance: BrowserSampler | undefined
   try {
     instance = new wasm.BrowserSampler(warmPadBytes, ...samplePackBytes, cueBankBytes)
+    sampler = instance
     applySamplerConfig(instance)
     applySamplerMix(instance)
     instance.setClickMode(clickMode)
     instance.setPadBrightness(padBrightness)
-    sampler = instance
+    instance.setPadAttack(padAttack)
+    instance.setPadRelease(padRelease)
+    if (selectedPadIndex !== 0) void setBrowserSamplerPad(selectedPadIndex).catch(() => {})
+    ensureSectionEventLoop()
     restoreAudioSession = restoreSession
     return instance
   } catch (error) {
+    if (sampler === instance) sampler = null
+    stopSectionEventLoop()
     instance?.free()
     restoreSession?.()
     throw error
@@ -343,6 +429,38 @@ function startPlaybackAudioSession(): (() => void) | undefined {
   }
 }
 
+function ensureSectionEventLoop(): void {
+  if (sectionEventFrame !== null || !sampler || sectionListeners.size === 0) return
+  const poll = () => {
+    sectionEventFrame = null
+    const instance = sampler
+    if (!instance || sectionListeners.size === 0) return
+    try {
+      const updates = JSON.parse(instance.pollSectionEventsJson()) as unknown
+      if (Array.isArray(updates)) {
+        for (const update of updates) {
+          if (update === null || (typeof update === 'number' && Number.isSafeInteger(update))) {
+            for (const listener of sectionListeners) listener(update)
+          }
+        }
+      }
+    } catch {
+      // The next animation frame can recover after a transient event read failure.
+    }
+    if (sampler && sectionListeners.size > 0) {
+      sectionEventFrame = window.requestAnimationFrame(poll)
+    }
+  }
+  sectionEventFrame = window.requestAnimationFrame(poll)
+}
+
+function stopSectionEventLoop(): void {
+  if (sectionEventFrame !== null) {
+    window.cancelAnimationFrame(sectionEventFrame)
+    sectionEventFrame = null
+  }
+}
+
 function applySamplerConfig(instance: BrowserSampler): void {
   instance.configure(
     songConfig.bpm,
@@ -350,6 +468,7 @@ function applySamplerConfig(instance: BrowserSampler): void {
     songConfig.denominator,
     songConfig.keyLevel,
     songConfig.songId,
+    JSON.stringify(songConfig.sections),
   )
 }
 
@@ -522,4 +641,8 @@ function parsePlayback(value: string): BrowserPlaybackSnapshot {
 
 function sanitizeVolume(value: number, fallback: number): number {
   return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : fallback
+}
+
+function sanitizeEnvelope(value: number, fallback: number): number {
+  return Number.isFinite(value) ? Math.min(10000, Math.max(0, value)) : fallback
 }

@@ -6,6 +6,7 @@ import type { SongTrack } from '@/api/song-tracks'
 import { SongTrackControls } from '@/components/player/SongTrackControls'
 
 const browserSamplerMocks = vi.hoisted(() => ({
+  stopBrowserSamplerTrack: vi.fn(),
   prepareBrowserSampler: vi.fn(async () => {}),
   prepareBrowserSongTrack: vi.fn(async () => {}),
   toggleBrowserSampler: vi.fn(async () => ({ click: false, guide: false, pad: false, track: true })),
@@ -28,7 +29,7 @@ vi.mock('@/lib/player/browser-sampler', () => ({
   prepareBrowserSongTrack: browserSamplerMocks.prepareBrowserSongTrack,
   retainBrowserSampler: () => () => {},
   setBrowserSamplerMix: vi.fn(),
-  stopBrowserSamplerTrack: vi.fn(),
+  stopBrowserSamplerTrack: browserSamplerMocks.stopBrowserSamplerTrack,
   toggleBrowserSampler: browserSamplerMocks.toggleBrowserSampler,
 }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
@@ -57,6 +58,19 @@ describe('SongTrackControls', () => {
       'track',
       expect.objectContaining({ sections: [{ name: 'Verse', bars: 2 }] }),
     ))
+  })
+
+  it('stops on song change and leaves the next downloaded track idle', async () => {
+    vi.clearAllMocks()
+    const { rerender } = render(<SongTrackControls songId="song-1" track={track} />)
+    const play = screen.getByRole('button', { name: 'player.track.play' })
+    await waitFor(() => expect(play).toBeEnabled())
+    fireEvent.click(play)
+    await screen.findByRole('button', { name: 'player.track.pause' })
+    rerender(<SongTrackControls songId="song-2" track={{ ...track, id: 'track-2' }} />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'player.track.play' })).toBeEnabled())
+    expect(browserSamplerMocks.stopBrowserSamplerTrack).toHaveBeenCalledTimes(1)
+    expect(browserSamplerMocks.toggleBrowserSampler).toHaveBeenCalledTimes(1)
   })
 
   it('hides controls when no track is available or the player is offline', () => {

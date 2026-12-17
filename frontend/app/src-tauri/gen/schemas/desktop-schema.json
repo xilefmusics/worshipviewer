@@ -345,16 +345,16 @@
       "description": "Permission identifier",
       "oneOf": [
         {
-          "description": "Allows bundled desktop code to use registered app commands.\n#### This permission set includes:\n\n- `allow-start-native-google-login`\n- `allow-audio-output-devices`\n- `allow-audio-sample-buffer-settings`\n- `allow-audio-sample-set-buffer-frames`\n- `allow-audio-sample-prepare`\n- `allow-audio-sample-set-song`\n- `allow-audio-sample-set-output-routes`\n- `allow-audio-sample-set-mix`\n- `allow-audio-sample-set-pad`\n- `allow-audio-sample-set-pad-brightness`\n- `allow-audio-sample-set-click-mode`\n- `allow-audio-sample-load-song-track`\n- `allow-audio-sample-toggle`\n- `allow-audio-sample-stop-track`\n- `allow-audio-sample-play-track-with-key-and-bpm`\n- `allow-audio-sample-jump-to-section`\n- `allow-audio-sample-state`\n- `allow-audio-play-uploaded-media`\n- `allow-audio-play-timer-media`\n- `allow-audio-control`\n- `allow-audio-stop`\n- `allow-audio-stop-timer`\n- `allow-audio-playback-state`\n- `allow-cache-offline-media-asset`\n- `allow-offline-media-asset-path`\n- `allow-remove-offline-media-asset`\n- `allow-clear-offline-media-cache`\n- `allow-open-offline-media-folder`\n- `allow-presentation-displays`\n- `allow-presentation-start`\n- `allow-presentation-ready`\n- `allow-presentation-stop`\n- `allow-presentation-outputs`",
+          "description": "Allows bundled desktop code to use registered app commands.\n#### This permission set includes:\n\n- `allow-start-native-google-login`\n- `allow-audio-output-devices`\n- `allow-audio-sample-buffer-settings`\n- `allow-audio-sample-set-buffer-frames`\n- `allow-audio-sample-prepare`\n- `allow-audio-sample-set-song`\n- `allow-audio-sample-set-output-routes`\n- `allow-audio-sample-set-mix`\n- `allow-audio-sample-set-pad`\n- `allow-audio-sample-set-pad-brightness`\n- `allow-audio-sample-set-pad-attack`\n- `allow-audio-sample-set-pad-release`\n- `allow-audio-sample-set-click-mode`\n- `allow-audio-sample-load-song-track`\n- `allow-audio-sample-toggle`\n- `allow-audio-sample-stop-track`\n- `allow-audio-sample-play-track-with-key-and-bpm`\n- `allow-audio-sample-jump-to-section`\n- `allow-audio-sample-state`\n- `allow-audio-play-uploaded-media`\n- `allow-audio-play-timer-media`\n- `allow-audio-control`\n- `allow-audio-stop`\n- `allow-audio-stop-timer`\n- `allow-audio-playback-state`\n- `allow-cache-offline-media-asset`\n- `allow-offline-media-asset-path`\n- `allow-remove-offline-media-asset`\n- `allow-clear-offline-media-cache`\n- `allow-open-offline-media-folder`\n- `allow-presentation-displays`\n- `allow-presentation-start`\n- `allow-presentation-ready`\n- `allow-presentation-stop`\n- `allow-presentation-outputs`",
           "type": "string",
           "const": "all-app-commands",
-          "markdownDescription": "Allows bundled desktop code to use registered app commands.\n#### This permission set includes:\n\n- `allow-start-native-google-login`\n- `allow-audio-output-devices`\n- `allow-audio-sample-buffer-settings`\n- `allow-audio-sample-set-buffer-frames`\n- `allow-audio-sample-prepare`\n- `allow-audio-sample-set-song`\n- `allow-audio-sample-set-output-routes`\n- `allow-audio-sample-set-mix`\n- `allow-audio-sample-set-pad`\n- `allow-audio-sample-set-pad-brightness`\n- `allow-audio-sample-set-click-mode`\n- `allow-audio-sample-load-song-track`\n- `allow-audio-sample-toggle`\n- `allow-audio-sample-stop-track`\n- `allow-audio-sample-play-track-with-key-and-bpm`\n- `allow-audio-sample-jump-to-section`\n- `allow-audio-sample-state`\n- `allow-audio-play-uploaded-media`\n- `allow-audio-play-timer-media`\n- `allow-audio-control`\n- `allow-audio-stop`\n- `allow-audio-stop-timer`\n- `allow-audio-playback-state`\n- `allow-cache-offline-media-asset`\n- `allow-offline-media-asset-path`\n- `allow-remove-offline-media-asset`\n- `allow-clear-offline-media-cache`\n- `allow-open-offline-media-folder`\n- `allow-presentation-displays`\n- `allow-presentation-start`\n- `allow-presentation-ready`\n- `allow-presentation-stop`\n- `allow-presentation-outputs`"
+          "markdownDescription": "Allows bundled desktop code to use registered app commands.\n#### This permission set includes:\n\n- `allow-start-native-google-login`\n- `allow-audio-output-devices`\n- `allow-audio-sample-buffer-settings`\n- `allow-audio-sample-set-buffer-frames`\n- `allow-audio-sample-prepare`\n- `allow-audio-sample-set-song`\n- `allow-audio-sample-set-output-routes`\n- `allow-audio-sample-set-mix`\n- `allow-audio-sample-set-pad`\n- `allow-audio-sample-set-pad-brightness`\n- `allow-audio-sample-set-pad-attack`\n- `allow-audio-sample-set-pad-release`\n- `allow-audio-sample-set-click-mode`\n- `allow-audio-sample-load-song-track`\n- `allow-audio-sample-toggle`\n- `allow-audio-sample-stop-track`\n- `allow-audio-sample-play-track-with-key-and-bpm`\n- `allow-audio-sample-jump-to-section`\n- `allow-audio-sample-state`\n- `allow-audio-play-uploaded-media`\n- `allow-audio-play-timer-media`\n- `allow-audio-control`\n- `allow-audio-stop`\n- `allow-audio-stop-timer`\n- `allow-audio-playback-state`\n- `allow-cache-offline-media-asset`\n- `allow-offline-media-asset-path`\n- `allow-remove-offline-media-asset`\n- `allow-clear-offline-media-cache`\n- `allow-open-offline-media-folder`\n- `allow-presentation-displays`\n- `allow-presentation-start`\n- `allow-presentation-ready`\n- `allow-presentation-stop`\n- `allow-presentation-outputs`"
         },
         {
-          "description": "Allows the remote app to control the native song sampler.\n#### This permission set includes:\n\n- `allow-audio-output-devices`\n- `allow-audio-sample-buffer-settings`\n- `allow-audio-sample-set-buffer-frames`\n- `allow-audio-sample-prepare`\n- `allow-audio-sample-set-song`\n- `allow-audio-sample-set-output-routes`\n- `allow-audio-sample-set-mix`\n- `allow-audio-sample-set-pad`\n- `allow-audio-sample-set-pad-brightness`\n- `allow-audio-sample-set-click-mode`\n- `allow-audio-sample-load-song-track`\n- `allow-audio-sample-toggle`\n- `allow-audio-sample-stop-track`\n- `allow-audio-sample-play-track-with-key-and-bpm`\n- `allow-audio-sample-jump-to-section`\n- `allow-audio-sample-state`",
+          "description": "Allows the remote app to control the native song sampler.\n#### This permission set includes:\n\n- `allow-audio-output-devices`\n- `allow-audio-sample-buffer-settings`\n- `allow-audio-sample-set-buffer-frames`\n- `allow-audio-sample-prepare`\n- `allow-audio-sample-set-song`\n- `allow-audio-sample-set-output-routes`\n- `allow-audio-sample-set-mix`\n- `allow-audio-sample-set-pad`\n- `allow-audio-sample-set-pad-brightness`\n- `allow-audio-sample-set-pad-attack`\n- `allow-audio-sample-set-pad-release`\n- `allow-audio-sample-set-click-mode`\n- `allow-audio-sample-load-song-track`\n- `allow-audio-sample-toggle`\n- `allow-audio-sample-stop-track`\n- `allow-audio-sample-play-track-with-key-and-bpm`\n- `allow-audio-sample-jump-to-section`\n- `allow-audio-sample-state`",
           "type": "string",
           "const": "native-audio-sampler",
-          "markdownDescription": "Allows the remote app to control the native song sampler.\n#### This permission set includes:\n\n- `allow-audio-output-devices`\n- `allow-audio-sample-buffer-settings`\n- `allow-audio-sample-set-buffer-frames`\n- `allow-audio-sample-prepare`\n- `allow-audio-sample-set-song`\n- `allow-audio-sample-set-output-routes`\n- `allow-audio-sample-set-mix`\n- `allow-audio-sample-set-pad`\n- `allow-audio-sample-set-pad-brightness`\n- `allow-audio-sample-set-click-mode`\n- `allow-audio-sample-load-song-track`\n- `allow-audio-sample-toggle`\n- `allow-audio-sample-stop-track`\n- `allow-audio-sample-play-track-with-key-and-bpm`\n- `allow-audio-sample-jump-to-section`\n- `allow-audio-sample-state`"
+          "markdownDescription": "Allows the remote app to control the native song sampler.\n#### This permission set includes:\n\n- `allow-audio-output-devices`\n- `allow-audio-sample-buffer-settings`\n- `allow-audio-sample-set-buffer-frames`\n- `allow-audio-sample-prepare`\n- `allow-audio-sample-set-song`\n- `allow-audio-sample-set-output-routes`\n- `allow-audio-sample-set-mix`\n- `allow-audio-sample-set-pad`\n- `allow-audio-sample-set-pad-brightness`\n- `allow-audio-sample-set-pad-attack`\n- `allow-audio-sample-set-pad-release`\n- `allow-audio-sample-set-click-mode`\n- `allow-audio-sample-load-song-track`\n- `allow-audio-sample-toggle`\n- `allow-audio-sample-stop-track`\n- `allow-audio-sample-play-track-with-key-and-bpm`\n- `allow-audio-sample-jump-to-section`\n- `allow-audio-sample-state`"
         },
         {
           "description": "Allows the remote app to start native sign-in.\n#### This permission set includes:\n\n- `allow-start-native-google-login`",
@@ -459,10 +459,22 @@
           "markdownDescription": "Enables the audio_sample_set_pad command without any pre-configured scope."
         },
         {
+          "description": "Enables the audio_sample_set_pad_attack command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-sample-set-pad-attack",
+          "markdownDescription": "Enables the audio_sample_set_pad_attack command without any pre-configured scope."
+        },
+        {
           "description": "Enables the audio_sample_set_pad_brightness command without any pre-configured scope.",
           "type": "string",
           "const": "allow-audio-sample-set-pad-brightness",
           "markdownDescription": "Enables the audio_sample_set_pad_brightness command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the audio_sample_set_pad_release command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-audio-sample-set-pad-release",
+          "markdownDescription": "Enables the audio_sample_set_pad_release command without any pre-configured scope."
         },
         {
           "description": "Enables the audio_sample_set_song command without any pre-configured scope.",
@@ -657,10 +669,22 @@
           "markdownDescription": "Denies the audio_sample_set_pad command without any pre-configured scope."
         },
         {
+          "description": "Denies the audio_sample_set_pad_attack command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-sample-set-pad-attack",
+          "markdownDescription": "Denies the audio_sample_set_pad_attack command without any pre-configured scope."
+        },
+        {
           "description": "Denies the audio_sample_set_pad_brightness command without any pre-configured scope.",
           "type": "string",
           "const": "deny-audio-sample-set-pad-brightness",
           "markdownDescription": "Denies the audio_sample_set_pad_brightness command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the audio_sample_set_pad_release command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-audio-sample-set-pad-release",
+          "markdownDescription": "Denies the audio_sample_set_pad_release command without any pre-configured scope."
         },
         {
           "description": "Denies the audio_sample_set_song command without any pre-configured scope.",
