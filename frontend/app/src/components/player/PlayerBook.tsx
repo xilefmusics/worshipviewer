@@ -123,7 +123,6 @@ import {
   roomSourceSlideToRenderedSection,
 } from '@/lib/room-slide-index'
 import { buildSettingsSearch, type RoomSettingsReturnContext } from '@/lib/settings-route'
-import { writeChordSongFontScale } from '@/lib/player/chord-song-font-scale-preference'
 import { normalizedTempoBpm } from '@/lib/song-display-meta'
 import { MUSICAL_KEYS } from '@/lib/setlist-editor-constants'
 import { languageIndexForSongLink, normalizeCapoShapeKey, resolveSongDataKey } from '@/lib/setlist-song-links'
@@ -234,23 +233,6 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
     target instanceof Element &&
       target.closest('button, a, input, textarea, select, [role="button"], [role="link"], [data-player-audio-panel-open]'),
   )
-}
-
-function isChordSurfaceTarget(target: EventTarget | null): boolean {
-  return Boolean(target instanceof Element && target.closest('[data-player-chord-surface]'))
-}
-
-function touchDistance(touches: React.TouchList): number | null {
-  const first = touches[0]
-  const second = touches[1]
-  if (!first || !second) return null
-  return Math.hypot(second.clientX - first.clientX, second.clientY - first.clientY)
-}
-
-function pointerDistance(pointers: Map<number, { x: number; y: number }>): number | null {
-  const [first, second] = [...pointers.values()]
-  if (!first || !second) return null
-  return Math.hypot(second.x - first.x, second.y - first.y)
 }
 
 function gestureTimestamp(): number {
@@ -474,11 +456,11 @@ export function PlayerBook({
   const tocOverlayRef = useRef<HTMLDivElement | null>(null)
   const tocSwipeOffsetRef = useRef(0)
   const tocSwipeSettlingRef = useRef(false)
-  const pinchStartRef = useRef<{ distance: number; fontScale: number } | null>(null)
   const touchMovedRef = useRef(false)
+  const multiTouchGestureRef = useRef(false)
   const pointerGestureActiveRef = useRef(false)
   const suppressTouchFallbackRef = useRef(false)
-  const activePointerPositionsRef = useRef(new Map<number, { x: number; y: number }>())
+  const activePointerIdsRef = useRef(new Set<number>())
   const suppressClicksUntilRef = useRef(0)
   const lastMiddleViewportTapTimeRef = useRef<number | null>(null)
   const pendingChromeOpenRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -1296,23 +1278,17 @@ export function PlayerBook({
 
     pointerGestureActiveRef.current = true
     suppressTouchFallbackRef.current = true
-    activePointerPositionsRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    activePointerIdsRef.current.add(e.pointerId)
 
-    if (activePointerPositionsRef.current.size >= 2) {
+    if (activePointerIdsRef.current.size >= 2) {
+      multiTouchGestureRef.current = true
       touchStartRef.current = null
       touchMovedRef.current = true
       cancelPendingChromeOpen()
-      if (!isChordSurfaceTarget(e.target)) {
-        pinchStartRef.current = null
-        return
-      }
-      const distance = pointerDistance(activePointerPositionsRef.current)
-      if (distance == null || distance <= 0) return
-      e.preventDefault()
-      pinchStartRef.current = { distance, fontScale: chordSongFontScale }
       return
     }
 
+    multiTouchGestureRef.current = false
     touchStartRef.current = { x: e.clientX, y: e.clientY }
     touchMovedRef.current = false
 
@@ -1320,19 +1296,9 @@ export function PlayerBook({
 
   function onPointerMove(e: React.PointerEvent<HTMLDivElement>) {
     if (!pointerGestureActiveRef.current) return
-    activePointerPositionsRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
-
-    const pinchStart = pinchStartRef.current
-    if (pinchStart) {
-      const distance = pointerDistance(activePointerPositionsRef.current)
-      if (distance == null) return
-      e.preventDefault()
-      writeChordSongFontScale(pinchStart.fontScale * (distance / pinchStart.distance))
-      return
-    }
 
     const start = touchStartRef.current
-    if (!start || activePointerPositionsRef.current.size >= 2) return
+    if (!start || activePointerIdsRef.current.size >= 2) return
     const dx = e.clientX - start.x
     const dy = e.clientY - start.y
     if (
@@ -1373,23 +1339,17 @@ export function PlayerBook({
 
   function onPointerUp(e: React.PointerEvent<HTMLDivElement>) {
     if (!pointerGestureActiveRef.current) return
-    activePointerPositionsRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
 
-    if (pinchStartRef.current) {
-      activePointerPositionsRef.current.delete(e.pointerId)
-      if (activePointerPositionsRef.current.size < 2) {
-        pinchStartRef.current = null
-        touchStartRef.current = null
-        touchMovedRef.current = false
-        suppressClicksUntilRef.current = gestureTimestamp() + TOUCH_CLICK_SUPPRESSION_MS
-      }
-      e.preventDefault()
+    activePointerIdsRef.current.delete(e.pointerId)
+    if (activePointerIdsRef.current.size > 0) return
+    pointerGestureActiveRef.current = false
+    if (multiTouchGestureRef.current) {
+      multiTouchGestureRef.current = false
+      touchStartRef.current = null
+      touchMovedRef.current = false
+      suppressClicksUntilRef.current = gestureTimestamp() + TOUCH_CLICK_SUPPRESSION_MS
       return
     }
-
-    activePointerPositionsRef.current.delete(e.pointerId)
-    if (activePointerPositionsRef.current.size > 0) return
-    pointerGestureActiveRef.current = false
     finishViewportGesture(
       e.clientX,
       e.clientY,
@@ -1401,13 +1361,13 @@ export function PlayerBook({
 
   function onPointerCancel(e: React.PointerEvent<HTMLDivElement>) {
     if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return
-    activePointerPositionsRef.current.delete(e.pointerId)
-    pointerGestureActiveRef.current = activePointerPositionsRef.current.size > 0
+    activePointerIdsRef.current.delete(e.pointerId)
+    pointerGestureActiveRef.current = activePointerIdsRef.current.size > 0
     if (!pointerGestureActiveRef.current) {
       suppressClicksUntilRef.current = gestureTimestamp() + TOUCH_CLICK_SUPPRESSION_MS
       suppressTouchFallbackRef.current = false
       touchStartRef.current = null
-      pinchStartRef.current = null
+      multiTouchGestureRef.current = false
       touchMovedRef.current = false
     }
   }
@@ -1415,22 +1375,16 @@ export function PlayerBook({
   function onTouchStart(e: React.TouchEvent) {
     if (suppressTouchFallbackRef.current) return
     if (e.touches.length >= 2) {
+      multiTouchGestureRef.current = true
       touchStartRef.current = null
       touchMovedRef.current = true
       cancelPendingChromeOpen()
-      if (!isChordSurfaceTarget(e.target)) {
-        pinchStartRef.current = null
-        return
-      }
-      const distance = touchDistance(e.touches)
-      if (distance == null || distance <= 0) return
-      e.preventDefault()
-      pinchStartRef.current = { distance, fontScale: chordSongFontScale }
       return
     }
 
     const touch = e.touches[0]
     if (!touch) return
+    multiTouchGestureRef.current = false
     touchStartRef.current = { x: touch.clientX, y: touch.clientY }
     touchMovedRef.current = false
 
@@ -1439,15 +1393,6 @@ export function PlayerBook({
 
   function onTouchMove(e: React.TouchEvent<HTMLDivElement>) {
     if (suppressTouchFallbackRef.current) return
-    const pinchStart = pinchStartRef.current
-    if (pinchStart) {
-      const distance = touchDistance(e.touches)
-      if (distance == null) return
-      e.preventDefault()
-      writeChordSongFontScale(pinchStart.fontScale * (distance / pinchStart.distance))
-      return
-    }
-
     const start = touchStartRef.current
     const touch = e.touches[0]
     if (!start || !touch) return
@@ -1469,7 +1414,7 @@ export function PlayerBook({
     }
     suppressClicksUntilRef.current = gestureTimestamp() + TOUCH_CLICK_SUPPRESSION_MS
     touchStartRef.current = null
-    pinchStartRef.current = null
+    multiTouchGestureRef.current = false
     touchMovedRef.current = false
   }
 
@@ -1542,15 +1487,15 @@ export function PlayerBook({
       suppressTouchFallbackRef.current = false
       return
     }
-    if (pinchStartRef.current) {
-      pinchStartRef.current = null
-      touchStartRef.current = null
-      touchMovedRef.current = false
-      suppressClicksUntilRef.current = performance.now() + TOUCH_CLICK_SUPPRESSION_MS
-      e.preventDefault()
+    if (multiTouchGestureRef.current) {
+      if (e.touches.length === 0) {
+        multiTouchGestureRef.current = false
+        touchStartRef.current = null
+        touchMovedRef.current = false
+        suppressClicksUntilRef.current = gestureTimestamp() + TOUCH_CLICK_SUPPRESSION_MS
+      }
       return
     }
-
     const touch = e.changedTouches[0]
     if (!touch) return
     finishViewportGesture(

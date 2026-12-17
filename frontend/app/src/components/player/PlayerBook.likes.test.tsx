@@ -274,18 +274,16 @@ describe('PlayerBook likes', () => {
     expect(activeSong().getByText('song-1')).toBeInTheDocument()
   })
 
-  it('pinches only the chord surface without navigating', () => {
+  it('ignores two-finger gestures on the chord surface', () => {
     renderPlayer(player(), null)
     const chordSurface = activeSong().getByText('song-1')
     const first = { clientX: 0, clientY: 0 }
     const second = { clientX: 100, clientY: 0 }
-    const expandedSecond = { clientX: 200, clientY: 0 }
-
     fireEvent.touchStart(chordSurface, { touches: [first, second] })
-    fireEvent.touchMove(chordSurface, { touches: [first, expandedSecond] })
-    fireEvent.touchEnd(chordSurface, { touches: [], changedTouches: [first, expandedSecond] })
+    fireEvent.touchMove(chordSurface, { touches: [first, { clientX: 200, clientY: 0 }] })
+    fireEvent.touchEnd(chordSurface, { touches: [], changedTouches: [first, second] })
 
-    expect(window.localStorage.getItem('wv_chord_song_font_scale')).toBe('2')
+    expect(window.localStorage.getItem('wv_chord_song_font_scale')).toBeNull()
     expect(activeSong().getByText('song-1')).toBeInTheDocument()
   })
 
