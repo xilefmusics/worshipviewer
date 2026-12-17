@@ -1649,11 +1649,19 @@ export function ChordsThreeColumnSlide({
         }
         event.stopPropagation()
         if (keyTrigger && keyChooser) {
-          openAudioControlCarousel('key', 'down')
+          if (audioControlGroup === 'key') {
+            setAudioPanelOpen(false)
+          } else {
+            openAudioControlCarousel('key', 'down')
+          }
           return
         }
         if (tempoTrigger) {
-          openAudioControlCarousel('tempo', 'down')
+          if (audioControlGroup === 'tempo') {
+            setAudioPanelOpen(false)
+          } else {
+            openAudioControlCarousel('tempo', 'down')
+          }
           return
         }
         setAudioPanelOpen(false)

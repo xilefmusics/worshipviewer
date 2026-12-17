@@ -156,6 +156,66 @@ it('returns to the main controls on every pad selection and only loads a differe
   expect(setPad).toHaveBeenCalledTimes(1)
 })
 
+it('closes the key carousel when its trigger is clicked again', async () => {
+  renderWithProviders(
+    <ChordsThreeColumnSlide
+      song={song()}
+      selectedKey="Gb"
+      soundingKey="Gb"
+      keyChooser={{
+        baseKey: 'Gb',
+        transposeOptions: [],
+        capoShapeKey: null,
+        canResetCapo: false,
+        capoShapeOptions: [],
+        onSelectKey: vi.fn(),
+        onSelectTransposeOffset: vi.fn(),
+        onResetCapo: vi.fn(),
+        onSelectCapoShape: vi.fn(),
+      }}
+      chordFormat="letters"
+    />,
+  )
+
+  await screen.findByRole('heading', { name: 'Transition song' })
+  const trigger = document.querySelector<HTMLButtonElement>(
+    '.player-chords-three-column__key-trigger',
+  )!
+  fireEvent.click(trigger)
+
+  const keyOption = await screen.findByTestId('key-option-D')
+  const carouselPage = keyOption.closest('.player-chords-three-column__audio-carousel-page')!
+  expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  expect(carouselPage).toHaveAttribute('aria-hidden', 'false')
+
+  fireEvent.click(trigger)
+
+  expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  expect(carouselPage).toHaveAttribute('aria-hidden', 'true')
+})
+
+it('closes the tempo carousel when its trigger is clicked again', async () => {
+  renderWithProviders(
+    <ChordsThreeColumnSlide song={song()} tempoBpm={78} chordFormat="letters" />,
+  )
+
+  await screen.findByRole('heading', { name: 'Transition song' })
+  const trigger = document.querySelector<HTMLButtonElement>(
+    '.player-chords-three-column__tempo-trigger',
+  )!
+  fireEvent.click(trigger)
+
+  const carouselPage = trigger.closest('.player-chords-three-column')!.querySelector(
+    '.player-chords-three-column__audio-carousel-page[aria-hidden="false"]',
+  )!
+  expect(trigger).toHaveAttribute('aria-expanded', 'true')
+
+  fireEvent.click(trigger)
+
+  expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  expect(carouselPage).toHaveAttribute('aria-hidden', 'true')
+})
+
 describe('ChordsThreeColumnSlide render reuse', () => {
   it('reuses a completed transition render after the panel unmounts and remounts', async () => {
     const item = song()
