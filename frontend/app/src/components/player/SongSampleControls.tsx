@@ -282,54 +282,25 @@ export function SongSampleControls({
     : Boolean(trackControls?.available && trackControls.ready)
 
   const toggleTrackGuide = async () => {
-    if (!nativeAudio && trackGuideMode === 'both' && trackControls) {
-      setError(!await trackControls.togglePlayback(true, true))
-      setPlayback(getBrowserSamplerPlayback())
+    if (trackGuideMode === 'both' && trackControls) {
+      const snapshot = await trackControls.togglePlayback(true, true)
+      setError(!snapshot)
+      if (snapshot) setPlayback(snapshot)
       return
     }
-    const shouldPlay = !selectedPlaying
-    const wantsGuide = shouldPlay && trackGuideMode !== 'track'
-    const wantsTrack = shouldPlay && trackGuideMode !== 'guide'
-    const wantsAudibleTrack = shouldPlay && trackGuideMode !== 'guide'
-    let guideIsPlaying = playback.guide
-    let trackIsPlaying = trackPlaying
-    const trackIsAudible = trackControls?.audible ?? true
-
-    const setGuidePlaying = async (enabled: boolean): Promise<boolean> => {
-      if (guideIsPlaying === enabled) return true
-      const channel = enabled && (sectionTimeline || (trackIsPlaying && trackControls?.sectionCountInBeforeStart))
-        ? 'guide_section'
-        : 'guide'
-      const succeeded = await toggle(channel)
-      if (succeeded) guideIsPlaying = enabled
-      return succeeded
+    const wantsGuide = !selectedPlaying && trackGuideMode === 'guide'
+    const wantsTrack = !selectedPlaying && trackGuideMode === 'track'
+    if (playback.guide && !wantsGuide && !await toggle('guide')) return
+    if (trackControls && trackPlaying && (!wantsTrack || !trackControls.audible)) {
+      const snapshot = await trackControls.togglePlayback(trackControls.audible)
+      if (!snapshot) return
+      setPlayback(snapshot)
     }
-
-    const startingGuide = wantsGuide && !guideIsPlaying
-    let startedTrackBeforeGuide = false
-    if (startingGuide && wantsTrack && !trackIsPlaying && trackControls) {
-      if (!await trackControls.togglePlayback(wantsAudibleTrack)) return
-      trackIsPlaying = true
-      startedTrackBeforeGuide = true
+    if (wantsGuide && !playback.guide) await toggle('guide')
+    if (trackControls && wantsTrack && (!trackPlaying || !trackControls.audible)) {
+      const snapshot = await trackControls.togglePlayback(true)
+      if (snapshot) setPlayback(snapshot)
     }
-    if (startingGuide && !await setGuidePlaying(true)) {
-      if (startedTrackBeforeGuide) await trackControls?.togglePlayback(wantsAudibleTrack)
-      return
-    }
-    if (!wantsGuide && guideIsPlaying && !await setGuidePlaying(false)) return
-
-    if (trackControls && trackIsPlaying && (
-      !wantsTrack || trackIsAudible !== wantsAudibleTrack
-    )) {
-      if (!await trackControls.togglePlayback(trackIsAudible)) return
-      trackIsPlaying = false
-    }
-    if (trackControls && wantsTrack && !trackIsPlaying) {
-      if (!await trackControls.togglePlayback(wantsAudibleTrack) && startingGuide) {
-        await setGuidePlaying(false)
-      }
-    }
-
   }
 
   const changeVolume = (channel: 'click' | 'track' | 'guide' | 'pad', volume: number) => {

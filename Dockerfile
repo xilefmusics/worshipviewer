@@ -43,7 +43,7 @@ ENV PATH="/opt/emsdk/upstream/emscripten:${PATH}" \
     EM_CONFIG=/opt/emsdk/.emscripten
 WORKDIR /wrk/frontend
 COPY ./frontend/crates/chordlib-wasm ./crates/chordlib-wasm
-COPY ./frontend/crates/samplerlib-guide-timeline ./crates/samplerlib-guide-timeline
+COPY ./frontend/crates/player-audio ./crates/player-audio
 COPY ./frontend/scripts/build-wasm.mjs ./scripts/build-wasm.mjs
 RUN node ./scripts/build-wasm.mjs
 

@@ -1053,13 +1053,11 @@ export function ChordsThreeColumnSlide({
     setTrackToggleError(false)
     setTrackTogglePending(true)
     try {
-      if (!await trackControls.togglePlayback()) {
+      const snapshot = await trackControls.togglePlayback()
+      if (!snapshot) {
         setTrackToggleError(true)
         return
       }
-      const snapshot = nativeAudio
-        ? await invoke<BrowserPlaybackSnapshot>('audio_sample_state')
-        : getBrowserSamplerPlayback()
       setSamplerPlayback(snapshot)
     } catch {
       setTrackToggleError(true)
@@ -1068,81 +1066,22 @@ export function ChordsThreeColumnSlide({
     }
   }
 
-  const toggleLinkedPlayback = async (triggerChannel: VolumeToggleChannel) => {
+  const toggleLinkedPlayback = async () => {
     const controls = trackControls
     if (!guideTrackLinkActive || !controls?.available || !controls.ready || linkedPlaybackPending) return
-
-    let guidePlaying = samplerPlayback.guide
-    let trackPlaying = controls.playing
-    const guideWasPlaying = guidePlaying
-    const trackWasPlaying = trackPlaying
-    const shouldPlay = !(triggerChannel === 'guide' ? guidePlaying : trackPlaying)
     setLinkedPlaybackPending(true)
     setGuideToggleError(false)
     setTrackToggleError(false)
-
-    if (!nativeAudio) {
-      try {
-        if (!await controls.togglePlayback(true, true)) setTrackToggleError(true)
-        const snapshot = getBrowserSamplerPlayback()
-        setSamplerPlayback(snapshot)
-        if (!snapshot.track) {
-          setQueuedSection(null)
-          setLoopedSectionState(null)
-        }
-      } finally {
-        setLinkedPlaybackPending(false)
-      }
-      return
-    }
-
-    const setGuidePlaying = async (playing: boolean): Promise<boolean> => {
-      if (guidePlaying === playing) return true
-      try {
-        const sectionTimeline = controls.outlineReady && controls.hasSections
-        const channel = playing && sectionTimeline ? 'guide_section' : 'guide'
-        const snapshot = await invoke<BrowserPlaybackSnapshot>('audio_sample_toggle', { channel })
-        setSamplerPlayback(snapshot)
-        guidePlaying = snapshot.guide
-        if (guidePlaying !== playing) setGuideToggleError(true)
-        return guidePlaying === playing
-      } catch {
-        setGuideToggleError(true)
-        return false
-      }
-    }
-
-    const setTrackPlaying = async (playing: boolean): Promise<boolean> => {
-      if (trackPlaying === playing) return true
-      if (!await controls.togglePlayback()) {
-        setTrackToggleError(true)
-        return false
-      }
-      trackPlaying = playing
-      try {
-        const snapshot = await invoke<BrowserPlaybackSnapshot>('audio_sample_state')
-        setSamplerPlayback(snapshot)
-        trackPlaying = snapshot.track
-      } catch {
-        setSamplerPlayback((current) => ({ ...current, track: playing }))
-      }
-      if (trackPlaying !== playing) setTrackToggleError(true)
-      return trackPlaying === playing
-    }
-
     try {
-      if (shouldPlay) {
-        // Start the track first so the guide follows its section timeline.
-        if (!await setTrackPlaying(true)) return
-        if (!await setGuidePlaying(true)) {
-          if (!trackWasPlaying) await setTrackPlaying(false)
-          return
-        }
-      } else {
-        if (!await setGuidePlaying(false)) return
-        if (!await setTrackPlaying(false)) {
-          if (guideWasPlaying) await setGuidePlaying(true)
-        }
+      const snapshot = await controls.togglePlayback(true, true)
+      if (!snapshot) {
+        setTrackToggleError(true)
+        return
+      }
+      setSamplerPlayback(snapshot)
+      if (!snapshot.track) {
+        setQueuedSection(null)
+        setLoopedSectionState(null)
       }
     } finally {
       setLinkedPlaybackPending(false)
@@ -1287,7 +1226,7 @@ export function ChordsThreeColumnSlide({
     }
 
     if (!nativeAudio && guideTrackLinkActive && samplerPlayback.track && samplerPlayback.guide) {
-      void toggleLinkedPlayback('track')
+      void toggleLinkedPlayback()
     }
     setGuideTrackLinked(false)
   }
@@ -1800,7 +1739,7 @@ export function ChordsThreeColumnSlide({
                     data-audio-group="guide"
                     onClick={() => {
                       void (guideTrackLinkActive
-                        ? toggleLinkedPlayback('guide')
+                        ? toggleLinkedPlayback()
                         : toggleGuide())
                     }}
                   >
@@ -1843,7 +1782,7 @@ export function ChordsThreeColumnSlide({
                         data-audio-group="track"
                         onClick={() => {
                           void (guideTrackLinkActive
-                            ? toggleLinkedPlayback('track')
+                            ? toggleLinkedPlayback()
                             : toggleTrack())
                         }}
                       >

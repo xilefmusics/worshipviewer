@@ -38,6 +38,7 @@ use tauri::{
 use uuid::Uuid;
 
 mod sample_assets;
+mod sample_output;
 pub mod sample_sampler;
 mod sampler_buffer;
 
@@ -865,6 +866,8 @@ fn output_devices() -> Result<Vec<AudioOutputDevice>, String> {
             let max_channels = device
                 .supported_output_configs()
                 .ok()?
+                .filter(|config| !config.sample_format().is_dsd() && config.channels() >= 2)
+                .filter_map(|config| config.try_with_sample_rate(samplerlib::shared::SAMPLE_RATE))
                 .map(|config| config.channels())
                 .max()?;
             Some(AudioOutputDevice {

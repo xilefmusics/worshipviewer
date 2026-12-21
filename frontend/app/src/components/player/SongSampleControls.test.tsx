@@ -87,7 +87,7 @@ describe('SongSampleControls in Tauri', () => {
       configurable: true,
       value: vi.fn(),
     })
-    const toggleTrack = vi.fn(async () => true)
+    const toggleTrack = vi.fn(async () => ({ ...stopped, track: true, guide: true }))
     const trackControls: SongTrackControlContextValue = {
       available: true,
       outlineReady: true,
@@ -126,7 +126,7 @@ describe('SongSampleControls in Tauri', () => {
   })
 
   it('lets a track without sections supply the count-in when starting with guide', async () => {
-    const toggleTrack = vi.fn(async () => true)
+    const toggleTrack = vi.fn(async () => ({ ...stopped, track: true, guide: true }))
     const trackControls: SongTrackControlContextValue = {
       available: true,
       outlineReady: true,
@@ -151,13 +151,13 @@ describe('SongSampleControls in Tauri', () => {
     await waitFor(() => expect(startBoth).toBeEnabled())
     fireEvent.click(startBoth)
 
-    await waitFor(() => expect(toggleTrack).toHaveBeenCalledWith(true))
-    expect(invoke).toHaveBeenCalledWith('audio_sample_toggle', { channel: 'guide_section' })
+    await waitFor(() => expect(toggleTrack).toHaveBeenCalledWith(true, true))
+    expect(invoke).not.toHaveBeenCalledWith('audio_sample_toggle', { channel: 'guide_section' })
     expect(invoke).not.toHaveBeenCalledWith('audio_sample_toggle', { channel: 'guide' })
   })
 
   it('starts the dedicated section timeline from the guide sample button', async () => {
-    const toggleTrack = vi.fn(async () => true)
+    const toggleTrack = vi.fn(async () => ({ ...stopped, track: true, guide: true }))
     const trackControls: SongTrackControlContextValue = {
       available: true,
       outlineReady: true,
