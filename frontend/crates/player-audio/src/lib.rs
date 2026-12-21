@@ -1,22 +1,43 @@
 use samplerlib::{cuebank::CueBank, sample::Sample, sampler::*};
 use serde::{Deserialize, Serialize};
 use std::{
+    cell::Cell,
     collections::HashMap,
     sync::{Arc, Mutex},
 };
 use typed_arena::Arena;
 
 #[derive(Default)]
-struct Assets {
+struct EngineState {
+    pause_after_release: Cell<bool>,
     samples: Arena<Sample>,
     recordings: Arena<Arc<Sample>>,
     cues: Arena<Vec<StereoFrame>>,
     sections: Arena<Vec<GuideSection>>,
 }
 
+impl EngineState {
+    fn start(&self, sampler: &mut Sampler<'_>) -> Result<(), SamplerError> {
+        sampler.start()?;
+        self.pause_after_release.set(false);
+        Ok(())
+    }
+
+    fn pause_when_silent(&self, sampler: &mut Sampler<'_>) -> Result<(), SamplerError> {
+        // Pausing freezes all buses. The pad can still have releasing voices
+        // after its playback toggle is off.
+        let releasing = sampler.snapshot().pad_active;
+        self.pause_after_release.set(releasing);
+        if !releasing {
+            sampler.pause()?;
+        }
+        Ok(())
+    }
+}
+
 self_cell::self_cell!(
     struct Engine {
-        owner: Assets,
+        owner: EngineState,
         #[not_covariant]
         dependent: Sampler,
     }
@@ -30,7 +51,7 @@ pub struct Source(Arc<Mutex<Engine>>);
 impl Source {
     fn edit<T>(
         &self,
-        f: impl for<'a> FnOnce(&'a Assets, &mut Sampler<'a>) -> Result<T, SamplerError>,
+        f: impl for<'a> FnOnce(&'a EngineState, &mut Sampler<'a>) -> Result<T, SamplerError>,
     ) -> Result<T, String> {
         self.0
             .lock()
@@ -44,7 +65,13 @@ impl AudioSource for Source {
     fn render(&mut self, block: AudioBlock<'_>) {
         // Never block a device callback on asset registration.
         if let Ok(mut engine) = self.0.try_lock() {
-            engine.with_dependent_mut(|_, sampler| sampler.render(block));
+            engine.with_dependent_mut(|state, sampler| {
+                sampler.render(block);
+                if state.pause_after_release.get() && !sampler.snapshot().pad_active {
+                    state.pause_after_release.set(false);
+                    let _ = sampler.pause();
+                }
+            });
         } else {
             for bus in block.into_slices() {
                 bus.fill([0.; 2]);
@@ -146,9 +173,10 @@ impl Player {
             bank.insert("slowly-build", swell)
                 .map_err(|e| e.to_string())?;
         }
-        let source = Source(Arc::new(Mutex::new(Engine::new(Assets::default(), |_| {
-            Sampler::new()
-        }))));
+        let source = Source(Arc::new(Mutex::new(Engine::new(
+            EngineState::default(),
+            |_| Sampler::new(),
+        ))));
         let (observer, controller) = source.edit(|assets, s| {
             s.click_register_hard(assets.samples.alloc(hard).stereo_frames());
             s.click_register_soft(assets.samples.alloc(soft).stereo_frames());
@@ -384,7 +412,7 @@ impl Player {
             audible,
             guide_count_in,
         };
-        self.source.edit(|_, s| {
+        self.source.edit(|state, s| {
             // A plain selection can be cancelled by Stop before the next downbeat.
             // Reserve a coordinated launch only for a song change during playback.
             if self.playback.track && self.song.song_id != song.song_id {
@@ -402,7 +430,7 @@ impl Player {
                 if guide_count_in && guide.is_none() && !linked && !self.playback.guide {
                     s.playback(PlaybackCommand::CountIn(None))?;
                 }
-                s.start()?;
+                state.start(s)?;
             }
             if linked {
                 s.playback(PlaybackCommand::SetGuideEnabled(true))?;
@@ -440,12 +468,12 @@ impl Player {
         } else {
             None
         };
-        self.source.edit(|_, s| {
+        self.source.edit(|state, s| {
             s.playback(PlaybackCommand::SetMuted(Bus::Track, true))?;
             s.track_switch(None)?;
             s.guide_switch(guide)?;
             if !self.playback.guide && !self.playback.click && !self.playback.pad {
-                s.pause()?;
+                state.pause_when_silent(s)?;
             }
             Ok(())
         })?;
@@ -484,7 +512,7 @@ impl Player {
         } else {
             None
         };
-        self.source.edit(|_, s| {
+        self.source.edit(|state, s| {
             if next.click != self.playback.click {
                 s.playback(PlaybackCommand::SetMuted(Bus::Click, !next.click))?;
             }
@@ -508,9 +536,9 @@ impl Player {
                 return Ok(());
             }
             if next.click || next.guide || next.track || next.pad {
-                s.start()
+                state.start(s)
             } else {
-                s.pause()
+                state.pause_when_silent(s)
             }
         })?;
         self.playback = next;
@@ -613,6 +641,56 @@ mod tests {
         for bus in &buses[1..] {
             assert!(bus.iter().all(|v| *v == [0.; 2]));
         }
+    }
+
+    fn releasing_pad() -> Player {
+        let mut player = player();
+        player
+            .register_pad(
+                0,
+                Sample::from_samples((0..96000).map(|i| 0.1 * (i as f32 * 0.03).sin()).collect())
+                    .unwrap(),
+            )
+            .unwrap();
+        player.control(SamplerCommand::PadSetAttackMs(5.)).unwrap();
+        player
+            .control(SamplerCommand::PadSetReleaseMs(1000.))
+            .unwrap();
+        player.toggle("click", "").unwrap();
+        player.toggle("pad", "").unwrap();
+        render(&player, 4800);
+        player.toggle("pad", "").unwrap();
+        render(&player, 24000);
+        player
+    }
+
+    #[test]
+    fn muting_click_preserves_the_remaining_pad_release() {
+        let reference = releasing_pad();
+        let mut player = releasing_pad();
+        player.toggle("click", "").unwrap();
+        let expected = render(&reference, 30000);
+        let actual = render(&player, 30000);
+        assert!(expected[0].iter().any(|frame| frame[0] != 0.));
+        assert!(actual[0].iter().all(|frame| *frame == [0.; 2]));
+        assert!(actual[3][23000..24000].iter().any(|v| v[0].abs() > 0.0001));
+        assert!(actual[3] == expected[3]);
+        assert!(actual[3][29000..].iter().all(|v| v[0].abs() < 0.00001));
+        render(&player, 128);
+        assert_eq!(
+            player.observer.lock().unwrap().snapshot().transport,
+            TransportState::Paused
+        );
+    }
+
+    #[test]
+    fn restarting_click_during_release_keeps_transport_running() {
+        let mut player = releasing_pad();
+        player.toggle("click", "").unwrap();
+        render(&player, 4800);
+        player.toggle("click", "").unwrap();
+        render(&player, 30000);
+        assert!(render(&player, 24000)[0].iter().any(|frame| frame[0] != 0.));
     }
 
     #[test]
