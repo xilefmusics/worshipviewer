@@ -1,3 +1,6 @@
+import { prepareTrackAudio } from './song-track-decoder'
+import { supportsBrowserOutputs } from '@/lib/player/browser-audio-devices'
+import { browserChannelCount, readSampleOutputRoutes, type SampleChannels } from '@/lib/player/audio-sample-output-routes'
 import type { SongTrack } from '@/api/song-tracks'
 import { songTrackDataUrl } from '@/api/media-upload'
 import { PAD_PRESET_IDS, type ClickMode } from '@/lib/player/audio-sample-settings'
@@ -15,65 +18,12 @@ export type BrowserPlaybackSnapshot = Record<'click' | 'guide' | 'pad' | 'track'
   trackSectionIndex?: number | null
 }
 
-type BrowserSampler = {
-  configure(
-    bpm: number,
-    numerator: number,
-    denominator: number,
-    keyLevel: number,
-    songId: string,
-    sectionsJson: string,
-  ): void
-  setMix(click: number, guide: number, pad: number, track: number): void
-  registerPad(index: number, waveBytes: Uint8Array): void
-  setPad(index: number, keyLevel: number): void
-  setPadBrightness(brightness: number): void
-  setPadAttack(milliseconds: number): void
-  setPadRelease(milliseconds: number): void
-  setClickMode(mode: string): void
-  registerTrack(
-    id: string,
-    mp3Bytes: Uint8Array,
-    bpm: number,
-    sourceKeyLevel: number,
-    offsetSamples: number,
-    firstSectionOffsetBeats: number,
-    sourceSampleRate: number,
-    sectionsJson: string,
-    sectionCountInBeforeStart: boolean,
-  ): void
-  toggle(channel: string, trackId: string): string
-  playTrackWithKeyAndBpm(
-    trackId: string,
-    bpm: number,
-    numerator: number,
-    denominator: number,
-    keyLevel: number,
-    audible: boolean,
-    songId: string,
-    sectionsJson: string,
-  ): string
-  jumpToSection(index: number): void
-  stopTrack(): string
-  stateJson(): string
-  pollSectionEventsJson(): string
-  shutdown(): void
-  free(): void
-}
+type BrowserSamplerModule = typeof import('@worshipviewer/chordlib-wasm')
+type BrowserSampler = InstanceType<BrowserSamplerModule['BrowserSampler']>
 type SamplePackBytes = [
   clickHard: Uint8Array,
   clickSoft: Uint8Array,
 ]
-type BrowserSamplerConstructor = new (
-  warmPadMp3: Uint8Array,
-  clickHardWav: Uint8Array,
-  clickSoftWav: Uint8Array,
-  cueBankBytes: Uint8Array,
-) => BrowserSampler
-type BrowserSamplerModule = typeof import('@worshipviewer/chordlib-wasm') & {
-  BrowserSampler: BrowserSamplerConstructor
-}
-
 type SongConfig = {
   songId: string
   bpm: number
@@ -112,6 +62,7 @@ let cueBankBytes: Uint8Array | null = null
 let samplePackBytes: SamplePackBytes | null = null
 let sampler: BrowserSampler | null = null
 let restoreAudioSession: (() => void) | undefined
+let starting: Promise<BrowserSampler> | null = null
 let consumers = 0
 let trackGeneration = 0
 let sectionEventFrame: number | null = null
@@ -134,7 +85,17 @@ const registeredPads = new Set<number>([0])
 const padSampleLoads = new Map<number, Promise<Uint8Array>>()
 const audioSampleLoads = new Map<string, Promise<Uint8Array>>()
 const trackBytes = new Map<string, Promise<ArrayBuffer>>()
+let preparedTrack: {
+  key: string
+  controller: AbortController
+  audio: ReturnType<typeof prepareTrackAudio>
+} | null = null
 const registeredTracks = new Set<string>()
+
+export async function setBrowserOutputRoutes({ click, guide, track, pad, deviceId }: SampleChannels & { deviceId?: string | null }): Promise<void> {
+  const instance = sampler ?? await starting
+  await instance?.setOutputRoutes(click, guide, track, pad, deviceId ?? '')
+}
 
 export function retainBrowserSampler(): () => void {
   consumers += 1
@@ -142,11 +103,17 @@ export function retainBrowserSampler(): () => void {
     consumers = Math.max(0, consumers - 1)
     if (consumers !== 0) return
     disposeSampler()
+    clearPreparedTrack()
     trackBytes.clear()
   }
 }
 
 function disposeSampler(): void {
+  if (starting) {
+    starting = null
+    restoreAudioSession?.()
+    restoreAudioSession = undefined
+  }
   if (!sampler) return
   const current = sampler
   sampler = null
@@ -183,7 +150,7 @@ export async function playBrowserSamplerTrackWithKeyAndBpm(
   audible: boolean,
   nextSong: SongConfig,
 ): Promise<BrowserPlaybackSnapshot> {
-  const instance = ensureSampler()
+  const instance = await ensureSampler()
   const id = samplerTrackId(config)
   const generation = trackGeneration
   await registerTrack(instance, config, id)
@@ -225,7 +192,7 @@ export async function setBrowserSamplerPad(index: number): Promise<void> {
     instance.registerPad(safeIndex, bytes)
     registeredPads.add(safeIndex)
   }
-  instance.setPad(safeIndex, songConfig.keyLevel)
+  instance.setPad(safeIndex)
 }
 
 export function setBrowserSamplerPadBrightness(brightness: number): void {
@@ -248,32 +215,51 @@ export function setBrowserSamplerClickMode(mode: ClickMode): void {
   if (sampler) sampler.setClickMode(clickMode)
 }
 
-export async function prepareBrowserSongTrack(config: BrowserSongTrackConfig): Promise<void> {
-  const key = trackAudioKey(config)
-  if (trackBytes.has(key)) {
-    await trackBytes.get(key)
-    return
-  }
-  const request = fetch(songTrackDataUrl(config.songId), { credentials: 'include' }).then(async (response) => {
+function clearPreparedTrack(): void {
+  if (!preparedTrack) return
+  preparedTrack.controller.abort()
+  void preparedTrack.audio.then((track) => track.free(), () => {})
+  preparedTrack = null
+}
+
+function downloadTrack(config: BrowserSongTrackConfig, key: string): Promise<ArrayBuffer> {
+  const existing = trackBytes.get(key)
+  if (existing) return existing
+  const request = fetch(songTrackDataUrl(config.songId), { credentials: 'include' }).then((response) => {
     if (!response.ok) throw new Error(`Song track request failed (${response.status})`)
     return response.arrayBuffer()
+  }).catch((error: unknown) => {
+    if (trackBytes.get(key) === request) trackBytes.delete(key)
+    throw error
   })
   trackBytes.set(key, request)
-  try {
-    await request
-  } catch (error) {
-    trackBytes.delete(key)
-    throw error
-  }
+  return request
+}
+
+function prepareTrack(config: BrowserSongTrackConfig) {
+  const key = trackAudioKey(config)
+  if (preparedTrack?.key === key) return preparedTrack
+  clearPreparedTrack()
+  const controller = new AbortController()
+  const audio = Promise.all([downloadTrack(config, key), loadWasm()])
+    .then(([bytes, module]) => prepareTrackAudio(bytes, module.TrackBuffer, controller.signal))
+    .catch((error: unknown) => {
+      if (preparedTrack?.controller === controller) preparedTrack = null
+      throw error
+    })
+  preparedTrack = { key, controller, audio }
+  return preparedTrack
+}
+
+export async function prepareBrowserSongTrack(config: BrowserSongTrackConfig): Promise<void> {
+  await prepareTrack(config).audio
 }
 
 export async function toggleBrowserSampler(
   channel: SamplerChannel,
   trackConfig?: BrowserSongTrackConfig,
 ): Promise<BrowserPlaybackSnapshot> {
-  const instance = ensureSampler()
-  applySamplerConfig(instance)
-  applySamplerMix(instance)
+  const instance = await ensureSampler()
   if (
     channel === 'pad' &&
     !registeredPads.has(selectedPadIndex) &&
@@ -305,7 +291,10 @@ export function stopBrowserSamplerTrack(): BrowserPlaybackSnapshot {
 
 function stopTrack(current: BrowserPlaybackSnapshot): BrowserPlaybackSnapshot {
   trackGeneration += 1
-  if (!sampler) return emptyPlayback
+  if (!sampler) {
+    disposeSampler()
+    return emptyPlayback
+  }
   if (!current.track && !current.guide) return current
   // Pausing preserves the current beat and pending jumps. Drop the idle transport
   // so a new start gets a fresh downbeat, retaining the downloaded assets.
@@ -371,11 +360,14 @@ async function registerTrack(
 ): Promise<void> {
   if (!registeredTracks.has(id)) {
     const generation = trackGeneration
-    const bytes = await requireTrackBytes(config)
+    const pending = prepareTrack(config)
+    const audio = await pending.audio
+    pending.controller.signal.throwIfAborted()
+    if (registeredTracks.has(id)) return
     if (generation !== trackGeneration || sampler !== instance) throw new Error('Browser sampler was stopped')
     instance.registerTrack(
       id,
-      new Uint8Array(bytes),
+      audio,
       config.bpm,
       config.sourceKeyLevel,
       config.track.offset_samples,
@@ -388,34 +380,47 @@ async function registerTrack(
   }
 }
 
-function ensureSampler(): BrowserSampler {
+async function ensureSampler(): Promise<BrowserSampler> {
   if (sampler) return sampler
+  if (starting) return starting
   if (!wasm || !warmPadBytes || !samplePackBytes || !cueBankBytes) {
     throw new Error('Browser sampler is still loading')
   }
-  // The WASM constructor starts Web Audio. Run it within the Play gesture, before any await.
-  const restoreSession = startPlaybackAudioSession()
-  let instance: BrowserSampler | undefined
+  restoreAudioSession = startPlaybackAudioSession()
+  let instance: BrowserSampler
   try {
     instance = new wasm.BrowserSampler(warmPadBytes, ...samplePackBytes, cueBankBytes)
-    sampler = instance
+  } catch (error) {
+    restoreAudioSession?.()
+    restoreAudioSession = undefined
+    throw error
+  }
+  // Start the Web Audio router from the gesture and publish only a ready instance.
+  const { click, guide, track, pad, deviceId } = readSampleOutputRoutes(true)
+  const sink = deviceId && supportsBrowserOutputs() ? deviceId : ''
+  const limit = sink ? 32 : click || guide || track || pad ? browserChannelCount() : 2
+  const pair = (start: number) => start + 2 <= limit ? start : 0
+  const pending = instance.startOutput(pair(click), pair(guide), pair(track), pair(pad), sink).then(() => {
+    if (starting !== pending) throw new Error('Browser sampler was stopped')
     applySamplerConfig(instance)
     applySamplerMix(instance)
     instance.setClickMode(clickMode)
     instance.setPadBrightness(padBrightness)
     instance.setPadAttack(padAttack)
     instance.setPadRelease(padRelease)
+    starting = null
+    sampler = instance
     if (selectedPadIndex !== 0) void setBrowserSamplerPad(selectedPadIndex).catch(() => {})
     ensureSectionEventLoop()
-    restoreAudioSession = restoreSession
     return instance
-  } catch (error) {
-    if (sampler === instance) sampler = null
-    stopSectionEventLoop()
-    instance?.free()
-    restoreSession?.()
+  }).catch((error: unknown) => {
+    if (starting === pending) disposeSampler()
+    instance.shutdown()
+    instance.free()
     throw error
-  }
+  })
+  starting = pending
+  return pending
 }
 
 function startPlaybackAudioSession(): (() => void) | undefined {
@@ -431,18 +436,16 @@ function startPlaybackAudioSession(): (() => void) | undefined {
 
 function ensureSectionEventLoop(): void {
   if (sectionEventFrame !== null || !sampler || sectionListeners.size === 0) return
+  let previous: number | null | undefined
   const poll = () => {
     sectionEventFrame = null
     const instance = sampler
     if (!instance || sectionListeners.size === 0) return
     try {
-      const updates = JSON.parse(instance.pollSectionEventsJson()) as unknown
-      if (Array.isArray(updates)) {
-        for (const update of updates) {
-          if (update === null || (typeof update === 'number' && Number.isSafeInteger(update))) {
-            for (const listener of sectionListeners) listener(update)
-          }
-        }
+      const index = instance.sectionIndex() ?? null
+      if (index !== previous) {
+        previous = index
+        for (const listener of sectionListeners) listener(index)
       }
     } catch {
       // The next animation frame can recover after a transient event read failure.
@@ -478,7 +481,7 @@ function applySamplerMix(instance: BrowserSampler): void {
 
 function loadWasm(): Promise<BrowserSamplerModule> {
   wasmPromise ??= (async () => {
-    const module = await import('@worshipviewer/chordlib-wasm') as BrowserSamplerModule
+    const module = await import('@worshipviewer/chordlib-wasm')
     await module.default()
     return module
   })()
@@ -617,13 +620,6 @@ function samplerTrackId(config: BrowserSongTrackConfig): string {
     config.sections,
     config.sectionCountInBeforeStart,
   ])
-}
-
-async function requireTrackBytes(config: BrowserSongTrackConfig): Promise<ArrayBuffer> {
-  await prepareBrowserSongTrack(config)
-  const bytes = await trackBytes.get(trackAudioKey(config))
-  if (!bytes) throw new Error('Song track has not been downloaded')
-  return bytes
 }
 
 function parsePlayback(value: string): BrowserPlaybackSnapshot {

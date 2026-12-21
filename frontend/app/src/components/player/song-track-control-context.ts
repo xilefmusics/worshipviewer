@@ -1,4 +1,5 @@
 import { createContext, useSyncExternalStore } from 'react'
+import type { BrowserPlaybackSnapshot } from '@/lib/player/browser-sampler'
 import type { SamplerTrackSection } from '@/lib/player/song-track-sections'
 
 export type SongTrackControlContextValue = {
@@ -12,7 +13,7 @@ export type SongTrackControlContextValue = {
   audible: boolean
   volume: number
   sectionCountInBeforeStart: boolean
-  togglePlayback: (audible?: boolean, linked?: boolean) => Promise<boolean>
+  togglePlayback: (audible?: boolean, linked?: boolean) => Promise<BrowserPlaybackSnapshot | false>
   changeVolume: (nextVolume: number) => void
 }
 

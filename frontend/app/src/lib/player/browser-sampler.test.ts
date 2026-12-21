@@ -4,6 +4,8 @@ const browserSamplerMocks = vi.hoisted(() => ({
   constructor: vi.fn(),
   configure: vi.fn(),
   registerTrack: vi.fn(),
+  append: vi.fn(),
+  audio: { free: vi.fn() },
   jumpToSection: vi.fn(),
   free: vi.fn(),
   registerPad: vi.fn(),
@@ -14,12 +16,18 @@ const browserSamplerMocks = vi.hoisted(() => ({
   setPadBrightness: vi.fn(),
   setPadRelease: vi.fn(),
   shutdown: vi.fn(),
+  setOutputRoutes: vi.fn(),
+  startOutput: vi.fn(async () => {}),
   stateJson: vi.fn(() => JSON.stringify({ click: false, guide: false, pad: false, track: false })),
-  toggle: vi.fn(() => JSON.stringify({ click: false, guide: true, pad: false, track: false })),
+  toggle: vi.fn<(channel: string) => string>(() => JSON.stringify({ click: false, guide: true, pad: false, track: false })),
 }))
 
 vi.mock('@worshipviewer/chordlib-wasm', () => ({
   default: vi.fn().mockResolvedValue(undefined),
+  TrackBuffer: class {
+    append = browserSamplerMocks.append
+    finish = () => browserSamplerMocks.audio
+  },
   BrowserSampler: class {
     constructor(...args: unknown[]) {
       browserSamplerMocks.constructor(...args)
@@ -35,6 +43,8 @@ vi.mock('@worshipviewer/chordlib-wasm', () => ({
     setPadAttack = browserSamplerMocks.setPadAttack
     setPadBrightness = browserSamplerMocks.setPadBrightness
     setPadRelease = browserSamplerMocks.setPadRelease
+    setOutputRoutes = browserSamplerMocks.setOutputRoutes
+    startOutput = browserSamplerMocks.startOutput
     shutdown = browserSamplerMocks.shutdown
     stateJson = browserSamplerMocks.stateJson
     toggle = browserSamplerMocks.toggle
@@ -100,21 +110,112 @@ describe('browser sampler cue bank loading', () => {
     }
   })
 
+  it('restores available pairs and changes routes on the playing sampler', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(Uint8Array.of(1, 2, 3))))
+    vi.stubGlobal('AudioContext', class {
+      destination = { maxChannelCount: 6 }
+      close = vi.fn(async () => {})
+    })
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ click: 2, guide: 4, track: 6, pad: 0 }) })
+    const sampler = await import('./browser-sampler')
+    const release = sampler.retainBrowserSampler()
+    try {
+      await sampler.prepareBrowserSampler()
+      await sampler.toggleBrowserSampler('guide')
+      expect(browserSamplerMocks.startOutput).toHaveBeenCalledWith(2, 4, 0, 0, '')
+      await sampler.setBrowserOutputRoutes({ click: 0, guide: 2, track: 4, pad: 4, deviceId: 'usb' })
+      expect(browserSamplerMocks.setOutputRoutes).toHaveBeenCalledWith(0, 2, 4, 4, 'usb')
+    } finally {
+      release()
+    }
+  })
+
+  class Decoder {
+    static instances: Decoder[] = []
+    constructor() { Decoder.instances.push(this) }
+    postMessage = vi.fn()
+    terminate = vi.fn()
+    onmessage!: (event: { data: Float32Array | string }) => void
+  }
+
+  const config = {
+    songId: 'song-1',
+    track: {
+      id: 'track-1', format: 'mp3' as const, offset_samples: 40, first_section_offset_beats: 2,
+      sample_rate_hz: 44100, byte_length: 3,
+    },
+    bpm: 90, sourceKeyLevel: 2, firstSectionOffsetBeats: 2,
+    sections: [{ name: 'Intro', bars: 2 }, { name: 'Verse', bars: 4 }],
+    sectionCountInBeforeStart: true,
+  }
+
+  it('prepares audio while click and pad run and reuses it on linked start', async () => {
+    Decoder.instances = []
+    vi.stubGlobal('Worker', Decoder)
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(Uint8Array.of(1, 2, 3))))
+    const sampler = await import('./browser-sampler')
+    const release = sampler.retainBrowserSampler()
+    try {
+      await sampler.prepareBrowserSampler()
+      await sampler.toggleBrowserSampler('click')
+      await sampler.toggleBrowserSampler('pad')
+      const ready = vi.fn()
+      const preparation = Promise.all([
+        sampler.prepareBrowserSongTrack(config),
+        sampler.prepareBrowserSongTrack(config),
+      ]).then(ready)
+      await vi.waitFor(() => expect(Decoder.instances).toHaveLength(1))
+      expect(ready).not.toHaveBeenCalled()
+      const pcm = new Float32Array(256 * 1024 + 2)
+      Decoder.instances[0].onmessage({ data: pcm })
+      await preparation
+      expect(browserSamplerMocks.append).toHaveBeenCalledTimes(2)
+      expect(Decoder.instances[0].terminate).toHaveBeenCalledOnce()
+      await sampler.toggleBrowserSampler('linked', config)
+      expect(Decoder.instances).toHaveLength(1)
+      expect(browserSamplerMocks.append).toHaveBeenCalledTimes(2)
+      expect(browserSamplerMocks.startOutput).toHaveBeenCalledOnce()
+      expect(browserSamplerMocks.shutdown).not.toHaveBeenCalled()
+      expect(browserSamplerMocks.toggle.mock.calls.map((call) => call[0])).toEqual(['click', 'pad', 'linked'])
+    } finally {
+      release()
+    }
+    await vi.waitFor(() => expect(browserSamplerMocks.audio.free).toHaveBeenCalledOnce())
+  })
+
+  it('cancels stale decodes and retries failed preparation', async () => {
+    Decoder.instances = []
+    vi.stubGlobal('Worker', Decoder)
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(Uint8Array.of(1, 2, 3))))
+    const sampler = await import('./browser-sampler')
+    const release = sampler.retainBrowserSampler()
+    try {
+      const first = sampler.prepareBrowserSongTrack(config)
+      await vi.waitFor(() => expect(Decoder.instances).toHaveLength(1))
+      const next = { ...config, songId: 'other' }
+      const second = sampler.prepareBrowserSongTrack(next)
+      await expect(first).rejects.toMatchObject({ name: 'AbortError' })
+      expect(Decoder.instances[0].terminate).toHaveBeenCalledOnce()
+      await vi.waitFor(() => expect(Decoder.instances).toHaveLength(2))
+      Decoder.instances[1].onmessage({ data: 'decode failed' })
+      await expect(second).rejects.toThrow('decode failed')
+      const retry = sampler.prepareBrowserSongTrack(next)
+      await vi.waitFor(() => expect(Decoder.instances).toHaveLength(3))
+      Decoder.instances[2].onmessage({ data: Float32Array.of(0, 0) })
+      await retry
+    } finally {
+      release()
+    }
+  })
+
   it('starts one linked audio timeline, queues a section and restarts with a fresh transport', async () => {
+    vi.stubGlobal('Worker', class extends Decoder {
+      postMessage = vi.fn(() => this.onmessage({ data: Float32Array.of(0, 0) }))
+    })
     const bytes = Uint8Array.of(1, 2, 3)
     const fetch = vi.fn(async () => new Response(bytes))
     vi.stubGlobal('fetch', fetch)
     const sampler = await import('./browser-sampler')
-    const config = {
-      songId: 'song-1',
-      track: {
-        id: 'track-1', format: 'mp3' as const, offset_samples: 40, first_section_offset_beats: 2,
-        sample_rate_hz: 44100, byte_length: 3,
-      },
-      bpm: 90, sourceKeyLevel: 2, firstSectionOffsetBeats: 2,
-      sections: [{ name: 'Intro', bars: 2 }, { name: 'Verse', bars: 4 }],
-      sectionCountInBeforeStart: true,
-    }
     const playing = JSON.stringify({ guide: true, track: true })
     browserSamplerMocks.toggle.mockReturnValueOnce(playing).mockReturnValueOnce(playing)
     const release = sampler.retainBrowserSampler()
@@ -125,7 +226,7 @@ describe('browser sampler cue bank loading', () => {
       const id = browserSamplerMocks.registerTrack.mock.calls[0][0]
       expect(browserSamplerMocks.registerTrack).toHaveBeenCalledTimes(1)
       expect(browserSamplerMocks.registerTrack).toHaveBeenCalledWith(
-        id, bytes, 90, 2, 40, 2, 44100, JSON.stringify(config.sections), true,
+        id, browserSamplerMocks.audio, 90, 2, 40, 2, 44100, JSON.stringify(config.sections), true,
       )
       expect(browserSamplerMocks.toggle).toHaveBeenCalledExactlyOnceWith('linked', id)
       sampler.jumpBrowserSamplerToSection(1)
@@ -212,6 +313,40 @@ describe('browser sampler playback activation', () => {
     expect(audioSession.type).toBe('auto')
   })
 
+  it('shares router startup and closes it if released while opening', async () => {
+    const { prepareBrowserSampler, retainBrowserSampler, toggleBrowserSampler } = await import('./browser-sampler')
+    const release = retainBrowserSampler()
+    await prepareBrowserSampler()
+    let finish!: () => void
+    const startup = new Promise<void>((resolve) => { finish = resolve })
+    browserSamplerMocks.startOutput.mockReturnValueOnce(startup)
+    const first = toggleBrowserSampler('click')
+    const second = toggleBrowserSampler('guide')
+    expect(browserSamplerMocks.startOutput).toHaveBeenCalledTimes(1)
+    release()
+    finish()
+    await expect(first).rejects.toThrow('stopped')
+    await expect(second).rejects.toThrow('stopped')
+    expect(browserSamplerMocks.shutdown).toHaveBeenCalledTimes(1)
+    expect(browserSamplerMocks.free).toHaveBeenCalledTimes(1)
+    expect(browserSamplerMocks.toggle).not.toHaveBeenCalled()
+  })
+
+  it('recovers after the browser rejects audio startup', async () => {
+    const { prepareBrowserSampler, retainBrowserSampler, toggleBrowserSampler } = await import('./browser-sampler')
+    const release = retainBrowserSampler()
+    try {
+      await prepareBrowserSampler()
+      browserSamplerMocks.startOutput.mockRejectedValueOnce(new Error('Audio unavailable'))
+      await expect(toggleBrowserSampler('guide')).rejects.toThrow('Audio unavailable')
+      expect(browserSamplerMocks.free).toHaveBeenCalledTimes(1)
+      await toggleBrowserSampler('guide')
+      expect(browserSamplerMocks.startOutput).toHaveBeenCalledTimes(2)
+    } finally {
+      release()
+    }
+  })
+
   it('registers the preloaded pad before its first playback', async () => {
     const {
       prepareBrowserSampler,
@@ -234,7 +369,7 @@ describe('browser sampler playback activation', () => {
 
       expect(fetch).toHaveBeenCalledTimes(5)
       expect(browserSamplerMocks.registerPad).toHaveBeenCalledWith(1, Uint8Array.of(1, 2, 3))
-      expect(browserSamplerMocks.setPad).toHaveBeenCalledWith(1, 0)
+      expect(browserSamplerMocks.setPad).toHaveBeenCalledWith(1)
       expect(browserSamplerMocks.setPad).toHaveBeenCalledBefore(browserSamplerMocks.toggle)
     } finally {
       release()

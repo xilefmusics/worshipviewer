@@ -1,0 +1,10 @@
+[package]
+name = "player-audio"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+samplerlib = "0.4.1"
+self_cell = "1"
+typed-arena = "2"
+serde = { version = "1", features = ["derive"] }

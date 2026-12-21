@@ -7,7 +7,7 @@ use std::{
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use reqwest::{Client, header, redirect::Policy};
-use samplerlib::sampler::{LoopCrossfade, MusicalKey, PadConfig};
+
 use tauri::{Manager, WebviewWindow, async_runtime::spawn_blocking};
 
 use super::cookie_applies_to_url_for_host;
@@ -17,7 +17,7 @@ pub(super) const CLICK_ASSETS: [(&str, &str); 2] =
 
 pub(super) fn pad_configs(
     directory: &Path,
-) -> impl ExactSizeIterator<Item = (PadConfig, PathBuf)> + '_ {
+) -> impl ExactSizeIterator<Item = (&'static str, PathBuf)> + '_ {
     [
         ("warm", "tonic_01_warm.wav"),
         ("bright", "tonic_02_bright.wav"),
@@ -33,16 +33,7 @@ pub(super) fn pad_configs(
         ("classic", "tonic_12_classic.wav"),
     ]
     .into_iter()
-    .map(move |(id, filename)| {
-        let config = PadConfig {
-            id: id.into(),
-            key: MusicalKey::FSharp,
-            loop_crossfade_frames: 54_384,
-            crossfade: LoopCrossfade::EqualPower,
-            gain_db: if id == "warm" { 7.0 } else { 0.0 },
-        };
-        (config, directory.join(filename))
-    })
+    .map(move |(id, filename)| (id, directory.join(filename)))
 }
 
 #[derive(Clone)]
@@ -91,10 +82,7 @@ fn sample_assets() -> impl Iterator<Item = SampleAsset> {
             endpoint: SampleEndpoint::CueBank,
             path: Path::new("cue/cues.cuebank").into(),
         }))
-        .chain(
-            pad_configs(Path::new("pad"))
-                .map(|(config, path)| sample_asset("pad", &config.id, path)),
-        )
+        .chain(pad_configs(Path::new("pad")).map(|(id, path)| sample_asset("pad", id, path)))
 }
 
 pub(super) async fn ensure_sample_cache(window: &WebviewWindow) -> Result<PathBuf, String> {

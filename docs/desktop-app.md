@@ -64,7 +64,9 @@ The share window is a visible application window, not a virtual display, virtual
 
 The desktop app downloads click, pad, and guide files from the server on first use. Later sessions can use the local cache offline. Configure the server's `AUDIO_SAMPLES_DIR` with the sample pack before using the sampler.
 
-Use **Settings → Audio → Sampler** to choose the desktop buffer size for click, pad, guide, and track playback. The default is 1024 frames. Quit and reopen Worship Viewer to apply a change. If the outputs reject that size and the sampler can open at 128 frames, Settings shows the size in use.
+Choose one 48 kHz audio interface in AV settings. Media, click, guide, track, and pad can each use a different stereo pair on that interface. Changing the interface resets all pairs to channels 1–2. When migrating older settings, the app keeps the AV interface and any pairs assigned to it. Check the mix before playback, especially the click and guide.
+
+Use **Settings → Audio → Sampler** to choose the desktop buffer size for click, pad, guide, and track playback. The default is 1024 frames. Quit and reopen Worship Viewer to apply a change. The router negotiates the buffer size with the device. Settings shows the actual size when the device reports it.
 
 ### Manual verification checklist
 

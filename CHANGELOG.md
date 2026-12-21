@@ -4,7 +4,9 @@ All notable changes to Worship Viewer are documented here. The format follows [K
 
 ## [Unreleased]
 
-- Add player click, guide, pad, and track playback controls with independent audio interface and stereo channel routing, shared channel volumes, song tempo/meter/key adaptation, and authenticated sample downloads.
+- Add player click, guide, pad, and track playback controls with shared channel volumes, song tempo/meter/key adaptation, and authenticated sample downloads.
+- Route media and player audio to separate stereo pairs on one 48 kHz interface. Changing the interface resets all outputs to channels 1–2.
+- Decode backing tracks in a browser worker to keep playback responsive while loading songs.
 - Serve sampler assets from the runtime `AUDIO_SAMPLES_DIR` mount and cache desktop downloads for offline playback.
 - Fix desktop sampler startup for click, pad, and attached song tracks.
 - Align backing tracks to the end of the guide count-in using their sample offsets.

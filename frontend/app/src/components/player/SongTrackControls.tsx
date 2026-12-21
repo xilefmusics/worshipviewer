@@ -198,10 +198,12 @@ function SongTrackPlayback({
     JSON.stringify(trackSections),
     sectionCountInBeforeStart,
   ].join(':')
-  const [browserLoadedTrackKey, setBrowserLoadedTrackKey] = useState<string | null>(null)
+  // Returning to A while B is decoding needs a fresh readiness check for A.
+  const browserLoad = useMemo(() => ({ trackLoadKey, online }), [trackLoadKey, online])
+  const [readyBrowserLoad, setReadyBrowserLoad] = useState<typeof browserLoad | null>(null)
   const loaded = nativeAudio
     ? loadedTrackKey === trackLoadKey
-    : browserLoadedTrackKey === trackLoadKey
+    : readyBrowserLoad === browserLoad
   const browserTrackConfig = useMemo<BrowserSongTrackConfig | null>(
     () => track ? {
       songId,
@@ -362,13 +364,13 @@ function SongTrackPlayback({
       prepareBrowserSongTrack(browserTrackConfig),
     ]).then(() => {
       if (!active) return
-      setBrowserLoadedTrackKey(trackLoadKey)
+      setReadyBrowserLoad(browserLoad)
       setError(false)
     }).catch(() => {
       if (active) setError(true)
     })
     return () => { active = false }
-  }, [browserTrackConfig, nativeAudio, online, setError, trackLoadKey, trackSectionsReady])
+  }, [browserLoad, browserTrackConfig, nativeAudio, online, setError, trackSectionsReady])
 
   useEffect(() => {
     if (!nativeAudio || !trackId || !online) return
@@ -525,26 +527,21 @@ function SongTrackPlayback({
   const trackAvailable = Boolean(track && online)
   const trackLoading = trackAvailable && !loaded && !error
 
-  const togglePlayback = useCallback(async (audible = true, linked = false): Promise<boolean> => {
-    if (trackSwitchRef.current) return false
+  const togglePlayback = useCallback(async (audible = true, linked = false): Promise<BrowserPlaybackSnapshot | false> => {
+    if (trackSwitchRef.current || !trackAvailable || !loaded) return false
     setError(false)
     try {
+      const channel = linked ? 'linked' : audible ? 'track' : 'track_silent'
+      let snapshot: BrowserPlaybackSnapshot
       if (nativeAudio) {
-        if (!trackAvailable || !loaded || !song) return false
-        const snapshot = await invoke<BrowserPlaybackSnapshot>('audio_sample_toggle', {
-          channel: audible ? 'track' : 'track_silent',
-        })
-        setPlaying(snapshot.track, audible)
-        return true
+        if (!song) return false
+        snapshot = await invoke<BrowserPlaybackSnapshot>('audio_sample_toggle', { channel })
       } else {
-        if (!trackAvailable || !loaded || !browserTrackConfig) return false
-        const snapshot = await toggleBrowserSampler(
-          linked ? 'linked' : audible ? 'track' : 'track_silent',
-          browserTrackConfig,
-        )
-        setPlaying(snapshot.track, audible)
-        return true
+        if (!browserTrackConfig) return false
+        snapshot = await toggleBrowserSampler(channel, browserTrackConfig)
       }
+      setPlaying(snapshot.track, audible)
+      return snapshot
     } catch {
       setError(true)
       setPlaying(false)

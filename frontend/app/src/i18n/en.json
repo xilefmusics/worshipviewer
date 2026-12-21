@@ -980,6 +980,11 @@
     "playerRoles": {
       "output": {
         "audioDevice": "Audio interface",
+        "audioUnnamed": "Output {{number}}",
+        "audioPick": "Choose another output…",
+        "audioPermission": "Allow microphone access to list outputs",
+        "audioSelected": "Selected output",
+        "audioMediaDefault": "AV media uses the system default output.",
         "audioBrowser": "Browser",
         "audioChannels": "AV media",
         "audioStereoPair": "Output {{left}}-{{right}}",
